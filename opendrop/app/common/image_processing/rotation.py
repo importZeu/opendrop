@@ -66,6 +66,7 @@ class ImageRotationModel:
             on_zoom: Optional[Callable[[float, int, int, Optional[Tuple[float, float]]], None]] = None,
             get_zoom_anchor: Optional[Callable[[], Optional[Tuple[float, float]]]] = None,
             on_index_changed: Optional[Callable[[], None]] = None,
+            on_zoom_reset: Optional[Callable[[float], None]] = None,
     ) -> None:
         """
         :param on_rotate: Called as ``on_rotate(degrees, height, width)`` after
@@ -82,12 +83,14 @@ class ImageRotationModel:
         self._on_zoom = on_zoom
         self._get_zoom_anchor = get_zoom_anchor
         self._on_index_changed = on_index_changed
+        self._on_zoom_reset = on_zoom_reset
 
         self.bn_rotation = AccessorBindable(getter=self._get_rotation)
         self.bn_contrast = AccessorBindable(getter=self._get_contrast)
         self.bn_zoom = AccessorBindable(getter=self._get_zoom)
         self.bn_sensitive = AccessorBindable(getter=self._get_sensitive)
         self.bn_image_name = AccessorBindable(getter=self._get_image_name)
+        self.bn_can_reset_zoom = AccessorBindable(getter=self._get_can_reset_zoom)
 
         self._zoom = 1.0
         self._images_connection = None
@@ -271,6 +274,31 @@ class ImageRotationModel:
 
         self.poke()
 
+    def reset_zoom(self) -> None:
+        """Undo the zoom, while it has not been applied as a new image."""
+        acquirer = self._get_acquirer()
+        if acquirer is None:
+            return
+
+        factor = self._zoom
+
+        if not acquirer.reset_zoom():
+            return
+
+        self._zoom = 1.0
+
+        if self._on_zoom_reset is not None:
+            self._on_zoom_reset(factor)
+
+        self.poke()
+
+    def _get_can_reset_zoom(self) -> bool:
+        acquirer = self._get_acquirer()
+        if acquirer is None:
+            return False
+
+        return acquirer.can_reset_zoom()
+
     def reset(self) -> None:
         """Undo the adjustments that have not been applied yet."""
         acquirer = self._get_acquirer()
@@ -297,6 +325,7 @@ class ImageRotationModel:
         self.bn_contrast.poke()
         self.bn_zoom.poke()
         self.bn_image_name.poke()
+        self.bn_can_reset_zoom.poke()
 
     def _hdl_acquirer_changed(self) -> None:
         self._zoom = 1.0
@@ -392,6 +421,14 @@ class RotationBar(Gtk.Box):
             'zooms the view without changing the data.',
             'Zoom +', lambda: model.zoom_in()), False, False, 0)
 
+        self._btn_reset_zoom = self._make_button(
+            'Undo the zoom (available until you press "Apply as new image").',
+            'Reset zoom', lambda: model.reset_zoom())
+        adjust_row.pack_start(self._btn_reset_zoom, False, False, 0)
+
+        # Sensitivity of this one follows "zoom can be undone", not "images loaded".
+        self._buttons.remove(self._btn_reset_zoom)
+
         self._zoom_status = Gtk.Label(xalign=0, label='1.00\u00d7')
         adjust_row.pack_start(self._zoom_status, False, False, 4)
 
@@ -410,6 +447,7 @@ class RotationBar(Gtk.Box):
             model.bn_contrast.on_changed.connect(self._update),
             model.bn_zoom.on_changed.connect(self._update),
             model.bn_sensitive.on_changed.connect(self._update),
+            model.bn_can_reset_zoom.on_changed.connect(self._update),
         )
 
         self._update()
@@ -447,6 +485,10 @@ class RotationBar(Gtk.Box):
 
             self._contrast_status.set_text('{:.2f}\u00d7'.format(self._model.bn_contrast.get()))
             self._zoom_status.set_text('{:.2f}\u00d7'.format(self._model.bn_zoom.get()))
+
+            self._btn_reset_zoom.set_sensitive(
+                sensitive and self._model.bn_can_reset_zoom.get()
+            )
         finally:
             self._updating = False
 

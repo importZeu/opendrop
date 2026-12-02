@@ -65,12 +65,17 @@ class IFTImageProcessingModel:
 
         self.bn_active_tool = VariableBindable(ToolID.DROP_REGION)
 
+        # Snapshot of the regions/scale before the first zoom, so "Reset zoom"
+        # can put everything back exactly.
+        self._zoom_roi_backup = None
+
         self.rotation = ImageRotationModel(
             image_acquisition=image_acquisition,
             on_rotate=self._hdl_images_rotated,
             on_zoom=self._hdl_images_zoomed,
             get_zoom_anchor=self._get_zoom_anchor,
             on_index_changed=self._hdl_index_changed,
+            on_zoom_reset=self._hdl_zoom_reset,
         )
 
         region_clip = AccessorBindable(
@@ -118,6 +123,20 @@ class IFTImageProcessingModel:
 
         self._features_params_factory.set_current_index(index.get())
 
+    def _hdl_zoom_reset(self, factor: float) -> None:
+        """Put the regions and the pixel scale back to the pre-zoom state."""
+        if self._zoom_roi_backup is None:
+            return
+
+        drop_region, needle_region, pixel_scale = self._zoom_roi_backup
+        self._zoom_roi_backup = None
+
+        self._features_params_factory.set_property('drop-region', drop_region)
+        self._features_params_factory.set_property('needle-region', needle_region)
+
+        if pixel_scale:
+            self._physical_params_factory.pixel_scale = pixel_scale
+
     def _get_zoom_anchor(self):
         """Magnify about the drop region, falling back to the image centre."""
         region = self._features_params_factory.get_property('drop-region')
@@ -133,6 +152,13 @@ class IFTImageProcessingModel:
         anchor, and the pixel scale is multiplied by the magnification — the same
         physical sample now spans ``factor`` times more pixels.
         """
+        if self._zoom_roi_backup is None:
+            self._zoom_roi_backup = (
+                self._features_params_factory.get_property('drop-region'),
+                self._features_params_factory.get_property('needle-region'),
+                self._physical_params_factory.pixel_scale,
+            )
+
         for prop_name in ('drop-region', 'needle-region'):
             region = self._features_params_factory.get_property(prop_name)
             if region is None:

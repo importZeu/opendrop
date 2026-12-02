@@ -60,6 +60,10 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._rotation = 0.0
         self._contrast = 1.0
 
+        # Snapshot taken before the first zoom, so zoom can be undone until the
+        # user commits it with "Apply as new image".
+        self._zoom_backup = None
+
     # Rotation and contrast adjustments
 
     def get_rotation(self) -> float:
@@ -100,7 +104,8 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
         The visible image does not change, but the correction becomes part of
         the image data: subsequent adjustments start from the corrected image
-        and newly loaded images receive the same correction.
+        and newly loaded images receive the same correction. Any zoom taken
+        before this point becomes permanent as well.
         """
         self._baked_rotation += self._rotation
         self._baked_contrast *= self._contrast
@@ -108,7 +113,31 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._rotation = 0.0
         self._contrast = 1.0
 
+        self._zoom_backup = None
+
         self._update_images()
+
+    def can_reset_zoom(self) -> bool:
+        """True while the current zoom can still be undone."""
+        return self._zoom_backup is not None
+
+    def reset_zoom(self) -> bool:
+        """Undo the zoom, back to the images as they were before it."""
+        if self._zoom_backup is None:
+            return False
+
+        raw_images, baked_rotation, baked_contrast, rotation, contrast = self._zoom_backup
+        self._zoom_backup = None
+
+        self._raw_images = list(raw_images)
+        self._baked_rotation = baked_rotation
+        self._baked_contrast = baked_contrast
+        self._rotation = rotation
+        self._contrast = contrast
+
+        self._update_images()
+
+        return True
 
     def reset_adjustments(self) -> None:
         """Undo adjustments that have not been applied yet."""
@@ -137,6 +166,16 @@ class ImageSequenceAcquirer(ImageAcquirer):
         if not images:
             return False
 
+        if self._zoom_backup is None:
+            # Remember the state before the first zoom so it can be undone.
+            self._zoom_backup = (
+                list(self._raw_images),
+                self._baked_rotation,
+                self._baked_contrast,
+                self._rotation,
+                self._contrast,
+            )
+
         self._raw_images = [zoom_image(image, factor, anchor) for image in images]
 
         # The adjustments are now part of the pixels.
@@ -152,6 +191,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
     def _set_raw_images(self, images: Sequence[np.ndarray]) -> None:
         """Set the unadjusted images, then apply the current adjustments."""
         self._raw_images = list(images)
+        self._zoom_backup = None
         self._update_images()
 
     def _update_images(self) -> None:
