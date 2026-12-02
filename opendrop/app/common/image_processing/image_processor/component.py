@@ -43,13 +43,35 @@ from .tool_panel.component import tool_panel_cs, ToolItemRef
 image_processor_cs = ComponentSymbol()  # type: ComponentSymbol[Gtk.Widget]
 
 
+class FitCanvas(Canvas):
+    """Canvas with a bounded preferred size.
+
+    The stock canvas reports the whole image size as its *minimum* size, so the
+    assistant window grows to the image height (1024 px here) and ends up taller
+    than a 1080p screen, hiding the control strip at the bottom. The canvas
+    already scales the image to whatever allocation it gets, so capping the
+    request only means the window fits — the image is still shown whole.
+    """
+
+    MAX_WIDTH = 760
+    MAX_HEIGHT = 560
+
+    def do_get_preferred_width(self):
+        minimum, natural = super().do_get_preferred_width()
+        return min(minimum, self.MAX_WIDTH), min(natural, self.MAX_WIDTH)
+
+    def do_get_preferred_height(self):
+        minimum, natural = super().do_get_preferred_height()
+        return min(minimum, self.MAX_HEIGHT), min(natural, self.MAX_HEIGHT)
+
+
 @image_processor_cs.view(options=['tool_ids', 'plugins', 'rotation'])
 class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
     def _do_init(self, tool_ids: Iterable[Any], plugins: Iterable[ComponentFactory],
                  rotation: Optional[Any] = None) -> Gtk.Widget:
         self._widget = Gtk.Grid()
 
-        self._canvas = Canvas(align=CanvasAlign.FIT, can_focus=True, hexpand=True, vexpand=True)
+        self._canvas = FitCanvas(align=CanvasAlign.FIT, can_focus=True, hexpand=True, vexpand=True)
         self._canvas.add_events(
             Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.BUTTON_PRESS_MASK
