@@ -97,14 +97,40 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._widget.attach(self._tool_panel_area, 0, 1, 1, 1)
 
         if rotation is not None:
-            self._rotation_bar = RotationBar(rotation, margin=5, halign=Gtk.Align.START, hexpand=True)
-            self._widget.attach(self._rotation_bar, 0, 2, 2, 1)
+            # Each piece is independent: a failure in the new controls must not
+            # remove the whole strip (and the frozen build has no console, so the
+            # traceback goes to a log file).
+            self._adjust_log_section = None
+            try:
+                self._rotation_bar = RotationBar(rotation, margin=5, halign=Gtk.Align.START, hexpand=True)
+                self._widget.attach(self._rotation_bar, 0, 2, 2, 1)
+                self._rotation_bar.show_all()
+            except Exception:
+                self._rotation_bar = None
+                self._log_adjust_error('building the rotation bar')
 
-            self._add_ruler_controls()
+            if self._rotation_bar is not None:
+                try:
+                    self._add_ruler_controls()
+                except Exception:
+                    self._log_adjust_error('building the ruler controls')
 
         self._widget.show()
 
         return self._widget
+
+    def _log_adjust_error(self, what: str) -> None:
+        import os
+        import tempfile
+        import traceback
+
+        path = os.path.join(tempfile.gettempdir(), 'opendrop-adjust-bar.log')
+        try:
+            with open(path, 'a') as fp:
+                fp.write('\n=== failed while {}\n'.format(what))
+                traceback.print_exc(file=fp)
+        except Exception:
+            pass
 
     def _hdl_canvas_scroll(self, canvas, event) -> bool:
         """Mouse wheel over the image zooms the view (no pixel changes)."""

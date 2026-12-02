@@ -66,3 +66,19 @@ Support
 For any questions, issues, or feedback feel free to `open an issue on the GitHub repo <https://github.com/jdber1/opendrop/issues>`_.
 
 We can also be contacted by email `here <mailto:opendrop.dev@gmail.com>`_.
+
+
+Fork note (Ink Boat group)
+**************************
+This fork adds, on top of upstream OpenDrop:
+
+- image rotation (90° turns, a −180…+180° slider and 0.1°/1° steps) and contrast adjustment applied to
+  the analysed pixels, with “Apply as new image”;
+- permanent zoom about the drop region (mouse-wheel zoom is view-only) and a click-and-drag crosshair
+  ruler;
+- JPEG/JPEG2000/TIFF/BMP/WebP support in the file chooser (upstream listed only PNG on Windows);
+- automatic pixel scale from the detected needle diameter;
+- “Copy values”, which puts the results table on the clipboard as TSV for Excel/Calc/Sheets.
+
+See ``FORK-INKBOAT.md`` for usage and ``CHANGES-INKBOAT.md`` for the technical changelog,
+including how to rebuild the frozen Windows build (``tools/build_windows_patch.py``).
