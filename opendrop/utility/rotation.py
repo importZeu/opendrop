@@ -178,3 +178,57 @@ def rotate_rect_by_angle(rect: Rect2, degrees: float, height: int, width: int) -
         x1=int(min(new_width - 1, math.ceil(max(xs)))),
         y1=int(min(new_height - 1, math.ceil(max(ys)))),
     )
+
+
+def zoom_box(width: int, height: int, factor: float, anchor=None):
+    """Return the crop ``(x0, y0, width, height)`` used to zoom by ``factor``.
+
+    The crop is centred on ``anchor`` (default: the image centre), clamped so it
+    stays inside the image, and then scaled back up to the original size — so a
+    zoomed image keeps its dimensions and the geometry scales linearly.
+    """
+    factor = max(1.0, float(factor))
+
+    box_width = max(1.0, width / factor)
+    box_height = max(1.0, height / factor)
+
+    if anchor is None:
+        anchor = (width / 2.0, height / 2.0)
+
+    x0 = min(max(0.0, anchor[0] - box_width / 2.0), width - box_width)
+    y0 = min(max(0.0, anchor[1] - box_height / 2.0), height - box_height)
+
+    return x0, y0, box_width, box_height
+
+
+def zoom_image(image: np.ndarray, factor: float, anchor=None) -> np.ndarray:
+    """Crop about ``anchor`` and scale up by ``factor``, keeping the image size."""
+    if abs(factor - 1.0) < 1e-9:
+        return np.array(image, copy=True)
+
+    height, width = image.shape[:2]
+    x0, y0, box_width, box_height = zoom_box(width, height, factor, anchor)
+
+    ix0, iy0 = int(round(x0)), int(round(y0))
+    ix1, iy1 = int(round(x0 + box_width)), int(round(y0 + box_height))
+
+    crop = image[iy0:iy1, ix0:ix1]
+    if crop.size == 0:
+        return np.array(image, copy=True)
+
+    return cv2.resize(crop, (width, height), interpolation=cv2.INTER_CUBIC)
+
+
+def zoom_rect(rect: Rect2, factor: float, anchor, height: int, width: int) -> Rect2:
+    """Map a rectangle through :func:`zoom_image`."""
+    x0, y0, box_width, box_height = zoom_box(width, height, factor, anchor)
+
+    scale_x = width / box_width
+    scale_y = height / box_height
+
+    return Rect2(
+        x0=int(max(0, min(width - 1, round((rect.x0 - x0) * scale_x)))),
+        y0=int(max(0, min(height - 1, round((rect.y0 - y0) * scale_y)))),
+        x1=int(max(0, min(width - 1, round((rect.x1 - x0) * scale_x)))),
+        y1=int(max(0, min(height - 1, round((rect.y1 - y0) * scale_y)))),
+    )

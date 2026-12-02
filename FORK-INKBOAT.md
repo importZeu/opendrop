@@ -19,7 +19,18 @@ Na página **Preparation**, abaixo da barra de ferramentas:
 | `− 1°` / `+ 1°`, `− 0.1°` / `+ 0.1°` | ajuste fino, para acertar a vertical da gota |
 | `Reset` | desfaz o que **ainda não foi aplicado** |
 | `Contrast −` / `+` | muda o contraste em passos de 0,10× (a leitura de borda usa os pixels) |
+| `Zoom +` | amplia em 1,5× em torno da região da gota (ou do centro), **permanente**: recorta e reescala os pixels; o pixel scale é multiplicado pelo mesmo fator |
 | **Apply as new image** | grava a rotação/contraste **nos pixels**: passa a ser a “nova imagem”, e imagens carregadas depois recebem a mesma correção |
+
+Os controles só ficam ativos depois que imagens são carregadas (antes disso aparecem desabilitados).
+
+### Pixel scale automático (a partir da agulha)
+
+Na página Preparation, ao lado de **Pixel scale (px/mm)** há o botão **From needle**: preenche
+`px/mm = (diâmetro da agulha detectado na imagem, em px) / (diâmetro da agulha informado, em mm)`.
+O preenchimento é automático enquanto o campo estiver vazio — se você digitar um valor à mão, ele é
+respeitado; o botão continua disponível para recalcular quando quiser (passe o mouse para ver o
+diâmetro detectado em px).
 
 Na página **Analysis**, botão **Copy values** acima da tabela copia todas as linhas com cabeçalho,
 uma linha por imagem (`Image`, `Time [s]`, `IFT [mN/m]`, `Volume [mm^3]`, `Surface area [mm^2]`,

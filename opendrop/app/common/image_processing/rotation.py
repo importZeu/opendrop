@@ -25,16 +25,16 @@
 # should have received a copy of the GNU General Public License along
 # with this software.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Image adjustment controls (rotation and contrast) shared by the IFT and
+"""Image adjustment controls (rotation, contrast and zoom) shared by the IFT and
 contact angle experiments.
 
 Adjustments are applied to the pixels of the loaded image sequence, so the whole
 analysis (preview, feature extraction, fits) sees the adjusted image. "Apply as
-new image" bakes the adjustment into the image data: it becomes the new image,
-and images loaded afterwards receive the same correction.
+new image" bakes the correction into the image data; zoom is always a permanent
+change (it replaces the pixels by a magnified crop).
 """
 
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from gi.repository import Gtk
 
@@ -46,29 +46,46 @@ CONTRAST_STEP = 0.1
 CONTRAST_MIN = 0.2
 CONTRAST_MAX = 4.0
 
+ZOOM_STEP = 1.5
+ZOOM_MAX = 12.0
+
 
 class ImageRotationModel:
     def __init__(
             self,
             image_acquisition: ImageAcquisitionService,
             on_rotate: Optional[Callable[[float, int, int], None]] = None,
+            on_zoom: Optional[Callable[[float, int, int, Optional[Tuple[float, float]]], None]] = None,
+            get_zoom_anchor: Optional[Callable[[], Optional[Tuple[float, float]]]] = None,
     ) -> None:
         """
         :param on_rotate: Called as ``on_rotate(degrees, height, width)`` after
             the images have been rotated, with the size of the image *before*
             the rotation. Used by experiments that need to move their regions of
             interest into the new coordinate frame.
+        :param on_zoom: Called as ``on_zoom(factor, height, width, anchor)``
+            after a zoom, with the size and anchor *before* the zoom.
+        :param get_zoom_anchor: Returns the point to magnify about, or None for
+            the image centre.
         """
         self._image_acquisition = image_acquisition
         self._on_rotate = on_rotate
+        self._on_zoom = on_zoom
+        self._get_zoom_anchor = get_zoom_anchor
 
         self.bn_rotation = AccessorBindable(getter=self._get_rotation)
         self.bn_contrast = AccessorBindable(getter=self._get_contrast)
+        self.bn_zoom = AccessorBindable(getter=self._get_zoom)
         self.bn_sensitive = AccessorBindable(getter=self._get_sensitive)
+
+        self._zoom = 1.0
+        self._images_connection = None
 
         self.__event_connections = (
             image_acquisition.bn_acquirer.on_changed.connect(self._hdl_acquirer_changed),
         )
+
+        self._connect_images()
 
     def _get_acquirer(self) -> Optional[ImageSequenceAcquirer]:
         acquirer = self._image_acquisition.bn_acquirer.get()
@@ -76,6 +93,20 @@ class ImageRotationModel:
             return acquirer
         else:
             return None
+
+    def _connect_images(self) -> None:
+        """Watch the image list so the controls enable themselves once images are
+        loaded (otherwise every button stays insensitive forever)."""
+        if self._images_connection is not None:
+            self._images_connection.disconnect()
+            self._images_connection = None
+
+        acquirer = self._get_acquirer()
+        if acquirer is not None:
+            self._images_connection = acquirer.bn_images.on_changed.connect(self._hdl_images_changed)
+
+    def _hdl_images_changed(self) -> None:
+        self.poke()
 
     def _get_rotation(self) -> float:
         acquirer = self._get_acquirer()
@@ -90,6 +121,9 @@ class ImageRotationModel:
             return 1.0
 
         return acquirer.get_contrast()
+
+    def _get_zoom(self) -> float:
+        return self._zoom
 
     def _get_sensitive(self) -> bool:
         acquirer = self._get_acquirer()
@@ -133,6 +167,32 @@ class ImageRotationModel:
         acquirer.set_contrast(clamp(acquirer.get_contrast() + delta, CONTRAST_MIN, CONTRAST_MAX))
         self.poke()
 
+    def zoom_in(self, factor: float = ZOOM_STEP) -> None:
+        """Magnify the image about the region of interest, permanently."""
+        acquirer = self._get_acquirer()
+        if acquirer is None:
+            return
+
+        images = acquirer.bn_images.get()
+        if len(images) == 0:
+            return
+
+        if self._zoom * factor > ZOOM_MAX:
+            return
+
+        height, width = images[0].shape[:2]
+        anchor = self._get_zoom_anchor() if self._get_zoom_anchor is not None else None
+
+        if not acquirer.zoom_into(factor, anchor):
+            return
+
+        self._zoom *= factor
+
+        if self._on_zoom is not None:
+            self._on_zoom(factor, height, width, anchor)
+
+        self.poke()
+
     def reset(self) -> None:
         """Undo the adjustments that have not been applied yet."""
         acquirer = self._get_acquirer()
@@ -155,23 +215,30 @@ class ImageRotationModel:
         self.bn_sensitive.poke()
         self.bn_rotation.poke()
         self.bn_contrast.poke()
+        self.bn_zoom.poke()
 
     def _hdl_acquirer_changed(self) -> None:
+        self._zoom = 1.0
+        self._connect_images()
         self.poke()
 
     def destroy(self) -> None:
         for conn in self.__event_connections:
             conn.disconnect()
 
+        if self._images_connection is not None:
+            self._images_connection.disconnect()
+            self._images_connection = None
+
 
 class RotationBar(Gtk.Box):
-    """Strip of controls that rotate the loaded images and change contrast."""
+    """Strip of controls that rotate, magnify and change the contrast of the
+    loaded images."""
 
     def __init__(self, model: ImageRotationModel, **kwargs) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2, **kwargs)
 
         self._model = model
-
         self._buttons = []
 
         # Rotation row
@@ -198,18 +265,25 @@ class RotationBar(Gtk.Box):
 
         self.pack_start(rotate_row, False, False, 0)
 
-        # Contrast row
-        contrast_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        contrast_row.pack_start(Gtk.Label(label='Contrast:', xalign=0), False, False, 0)
-        contrast_row.pack_start(self._make_button('Decrease contrast', '\u2212',
-                                                  lambda: model.nudge_contrast(-CONTRAST_STEP)), False, False, 0)
-        contrast_row.pack_start(self._make_button('Increase contrast', '+',
-                                                  lambda: model.nudge_contrast(CONTRAST_STEP)), False, False, 0)
+        # Contrast and zoom row
+        adjust_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        adjust_row.pack_start(Gtk.Label(label='Contrast:', xalign=0), False, False, 0)
+        adjust_row.pack_start(self._make_button('Decrease contrast', '\u2212',
+                                                lambda: model.nudge_contrast(-CONTRAST_STEP)), False, False, 0)
+        adjust_row.pack_start(self._make_button('Increase contrast', '+',
+                                                lambda: model.nudge_contrast(CONTRAST_STEP)), False, False, 0)
 
         self._contrast_status = Gtk.Label(xalign=0, label='1.00\u00d7')
-        contrast_row.pack_start(self._contrast_status, False, False, 6)
+        adjust_row.pack_start(self._contrast_status, False, False, 4)
 
-        self.pack_start(contrast_row, False, False, 0)
+        adjust_row.pack_start(Gtk.Label(label='Zoom:', xalign=0), False, False, 10)
+        adjust_row.pack_start(self._make_button(
+            'Magnify about the drop region (or the image centre). Zoom is permanent: '
+            'the pixel scale is multiplied by the same factor.',
+            'Zoom +', lambda: model.zoom_in()), False, False, 0)
+
+        self._zoom_status = Gtk.Label(xalign=0, label='1.00\u00d7')
+        adjust_row.pack_start(self._zoom_status, False, False, 4)
 
         self._btn_apply = self._make_button(
             'Bake the rotation and contrast into the image. The analysis uses these pixels, '
@@ -217,11 +291,14 @@ class RotationBar(Gtk.Box):
             'Apply as new image',
             lambda: model.apply(),
         )
-        contrast_row.pack_start(self._btn_apply, False, False, 10)
+        adjust_row.pack_start(self._btn_apply, False, False, 10)
+
+        self.pack_start(adjust_row, False, False, 0)
 
         self._event_connections = (
             model.bn_rotation.on_changed.connect(self._update),
             model.bn_contrast.on_changed.connect(self._update),
+            model.bn_zoom.on_changed.connect(self._update),
             model.bn_sensitive.on_changed.connect(self._update),
         )
 
@@ -242,6 +319,7 @@ class RotationBar(Gtk.Box):
 
         self._rotation_status.set_text('{:.1f}°'.format(self._model.bn_rotation.get()))
         self._contrast_status.set_text('{:.2f}\u00d7'.format(self._model.bn_contrast.get()))
+        self._zoom_status.set_text('{:.2f}\u00d7'.format(self._model.bn_zoom.get()))
 
     def disconnect(self) -> None:
         for conn in self._event_connections:

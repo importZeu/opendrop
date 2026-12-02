@@ -38,9 +38,10 @@ from opendrop.app.ift.services.features import (
     PendantFeaturesParamsFactory,
     PendantFeaturesService,
 )
+from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.utility.bindable import AccessorBindable, VariableBindable
 from opendrop.utility.bindable.gextension import GObjectPropertyBindable
-from opendrop.utility.rotation import rotate_rect_by_angle
+from opendrop.utility.rotation import rotate_rect_by_angle, zoom_rect
 from opendrop.geometry import Rect2
 
 from .plugins import ToolID
@@ -56,15 +57,19 @@ class IFTImageProcessingModel:
             image_acquisition: ImageAcquisitionService,
             features_params_factory: PendantFeaturesParamsFactory,
             features_service: PendantFeaturesService,
+            physical_params_factory: PendantPhysicalParamsFactory,
     ) -> None:
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
 
         self.bn_active_tool = VariableBindable(ToolID.DROP_REGION)
 
         self.rotation = ImageRotationModel(
             image_acquisition=image_acquisition,
             on_rotate=self._hdl_images_rotated,
+            on_zoom=self._hdl_images_zoomed,
+            get_zoom_anchor=self._get_zoom_anchor,
         )
 
         region_clip = AccessorBindable(
@@ -102,6 +107,35 @@ class IFTImageProcessingModel:
                 prop_name,
                 rotate_rect_by_angle(region, degrees, height, width),
             )
+
+    def _get_zoom_anchor(self):
+        """Magnify about the drop region, falling back to the image centre."""
+        region = self._features_params_factory.get_property('drop-region')
+        if region is None:
+            return None
+
+        return ((region.x0 + region.x1) / 2.0, (region.y0 + region.y1) / 2.0)
+
+    def _hdl_images_zoomed(self, factor: float, height: int, width: int, anchor) -> None:
+        """Keep the regions and the physical scale consistent with the zoom.
+
+        The image size does not change, so regions scale linearly about the same
+        anchor, and the pixel scale is multiplied by the magnification — the same
+        physical sample now spans ``factor`` times more pixels.
+        """
+        for prop_name in ('drop-region', 'needle-region'):
+            region = self._features_params_factory.get_property(prop_name)
+            if region is None:
+                continue
+
+            self._features_params_factory.set_property(
+                prop_name,
+                zoom_rect(region, factor, anchor, height, width),
+            )
+
+        pixel_scale = self._physical_params_factory.pixel_scale
+        if pixel_scale:
+            self._physical_params_factory.pixel_scale = pixel_scale * factor
 
     def _get_region_clip(self) -> Optional[Rect2[int]]:
         image_size_hint = self._image_acquisition.get_image_size_hint()

@@ -34,6 +34,7 @@ from typing import Optional
 from gi.repository import GObject
 import numpy as np
 
+from opendrop.utility.bindable import VariableBindable
 from opendrop.geometry import Rect2
 from opendrop.features.pendant import PendantFeatures, extract_pendant_features
 
@@ -128,6 +129,10 @@ class PendantFeaturesService:
         self._executor = ProcessPoolExecutor(max_workers=1)
         self._default_params_factory = default_params_factory
 
+        #: Most recent successfully extracted features. Used e.g. to fill the
+        #: pixel scale in from the detected needle diameter.
+        self.bn_last_features = VariableBindable(None)
+
     def extract(
             self,
             image: np.ndarray,
@@ -149,7 +154,17 @@ class PendantFeaturesService:
         )
 
         fut = asyncio.wrap_future(cfut, loop=asyncio.get_event_loop())
+        fut.add_done_callback(self._hdl_extract_done)
+
         return fut
+
+    def _hdl_extract_done(self, fut: asyncio.Future) -> None:
+        if fut.cancelled() or fut.exception() is not None:
+            return
+
+        features = fut.result()
+        if features.needle_diameter is not None:
+            self.bn_last_features.set(features)
 
     def destroy(self) -> None:
         self._executor.shutdown()

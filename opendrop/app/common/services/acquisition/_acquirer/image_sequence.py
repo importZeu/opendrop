@@ -32,7 +32,7 @@ import numpy as np
 
 from opendrop.utility.bindable import VariableBindable
 from opendrop.utility.bindable.typing import Bindable
-from opendrop.utility.rotation import adjust_image
+from opendrop.utility.rotation import adjust_image, zoom_image
 from .base import ImageAcquirer, InputImage
 
 
@@ -114,6 +114,36 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._rotation = 0.0
         self._contrast = 1.0
         self._update_images()
+
+    def zoom_into(self, factor: float, anchor: Optional[Tuple[float, float]] = None) -> bool:
+        """Crop about ``anchor`` and scale up by ``factor``, as a new image.
+
+        The *visible* pixels (rotation and contrast included) become the new raw
+        image, cropped and magnified, and the adjustment state is cleared — so
+        the zoom is a permanent change to the image data, and loading more
+        images later starts from the original files again. The image size does
+        not change, so any pixel-to-millimetre scale must be multiplied by
+        ``factor`` by the caller.
+        """
+        factor = float(factor)
+        if factor <= 1.0:
+            return False
+
+        images = list(self.bn_images.get())
+        if not images:
+            return False
+
+        self._raw_images = [zoom_image(image, factor, anchor) for image in images]
+
+        # The adjustments are now part of the pixels.
+        self._baked_rotation = 0.0
+        self._baked_contrast = 1.0
+        self._rotation = 0.0
+        self._contrast = 1.0
+
+        self._update_images()
+
+        return True
 
     def _set_raw_images(self, images: Sequence[np.ndarray]) -> None:
         """Set the unadjusted images, then apply the current adjustments."""

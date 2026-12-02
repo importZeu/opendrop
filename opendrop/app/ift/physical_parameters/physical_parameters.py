@@ -27,8 +27,9 @@
 
 
 from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
+from opendrop.app.ift.services.features import PendantFeaturesService
 from typing import Optional
-from gi.repository import GObject
+from gi.repository import GObject, Gtk
 from injector import inject
 
 from opendrop.appfw import component, Presenter
@@ -43,8 +44,9 @@ from opendrop.widgets.float_entry import FloatEntry
 )
 class IFTPhysicalParametersFormPresenter(Presenter):
     @inject
-    def __init__(self, form: PendantPhysicalParamsFactory) -> None:
+    def __init__(self, form: PendantPhysicalParamsFactory, features: PendantFeaturesService) -> None:
         self._form = form
+        self._features = features
 
         self._form_callback_ids = [
             self._form.connect('notify::drop-density', lambda *_: self.notify('drop-density')),
@@ -54,9 +56,78 @@ class IFTPhysicalParametersFormPresenter(Presenter):
             self._form.connect('notify::gravity', lambda *_: self.notify('gravity')),
         ]
 
+        self._needle_diameter_connection = self._features.bn_last_features.on_changed.connect(
+            self._hdl_needle_detected
+        )
+
+    def after_view_init(self) -> None:
+        """Add a button that fills the pixel scale in from the detected needle.
+
+        Created here rather than in the UI template so it works without
+        rebuilding the compiled GResource bundle.
+        """
+        self._needle_button = Gtk.Button(label='From needle')
+        self._needle_button.set_tooltip_text(
+            'Fill the pixel scale in from the needle detected in the image, '
+            'using the needle diameter entered above.'
+        )
+        self._needle_button.set_valign(Gtk.Align.CENTER)
+        self._needle_button.connect('clicked', lambda *_: self.fill_pixel_scale_from_needle())
+        self.host.attach(self._needle_button, 2, 3, 1, 1)
+        self._needle_button.show()
+
+        self._update_needle_button()
+
+    def _hdl_needle_detected(self) -> None:
+        self._update_needle_button()
+
+        # Fill in automatically while the field is still empty; never overwrite a
+        # value the user typed.
+        if not self._form.pixel_scale:
+            self.fill_pixel_scale_from_needle()
+
+    def _update_needle_button(self) -> None:
+        if getattr(self, '_needle_button', None) is None:
+            return
+
+        needle_px = self._get_needle_diameter_px()
+        if needle_px is None:
+            self._needle_button.set_sensitive(False)
+            self._needle_button.set_tooltip_text(
+                'No needle detected yet — select the needle region in the Preparation page.'
+            )
+        else:
+            self._needle_button.set_sensitive(self.needle_diameter is not None)
+            self._needle_button.set_tooltip_text(
+                'Detected needle diameter: {:.3g} px. Fill the pixel scale in using the needle '
+                'diameter entered above.'.format(needle_px)
+            )
+
+    def _get_needle_diameter_px(self) -> Optional[float]:
+        features = self._features.bn_last_features.get()
+        if features is None:
+            return None
+
+        return features.needle_diameter
+
+    def fill_pixel_scale_from_needle(self) -> bool:
+        """Set pixel scale = needle diameter in pixels / needle diameter in mm."""
+        needle_px = self._get_needle_diameter_px()
+        needle_mm = self.needle_diameter
+
+        if not needle_px or not needle_mm:
+            return False
+
+        # Stored in pixels per metre.
+        self._form.pixel_scale = (needle_px / needle_mm) * 1000.0
+
+        return True
+
     def destroy(self, *_) -> None:
         for callback_id in self._form_callback_ids:
             self._form.disconnect(callback_id)
+
+        self._needle_diameter_connection.disconnect()
 
     @GObject.Property
     def drop_density(self) -> Optional[float]:
