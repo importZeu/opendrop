@@ -63,6 +63,7 @@ class IFTSession(GObject.Object):
             image_acquisition: ImageAcquisitionService,
             features_service: PendantFeaturesService,
             features_params_factory: PendantFeaturesParamsFactory,
+            physical_params_factory: PendantPhysicalParamsFactory,
             ylfit_service: YoungLaplaceFitService,
             analysis_service: PendantAnalysisService,
     ) -> None:
@@ -71,6 +72,7 @@ class IFTSession(GObject.Object):
 
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
 
         self._features_service = features_service
         self._ylfit_service = ylfit_service
@@ -116,6 +118,7 @@ class IFTSession(GObject.Object):
             self._analysis_service.analyse(
                 image,
                 features_params=self._features_params_factory.params_for_index(index),
+                physical_params=self._physical_params_factory.params_for_index(index),
             )
             for index, image in enumerate(input_images)
         )

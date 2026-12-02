@@ -59,6 +59,44 @@ class PendantPhysicalParamsFactory(GObject.GObject):
     _pixel_scale: float = math.nan
     _gravity: float = GRAVITY
 
+    def __init__(self) -> None:
+        super().__init__()
+
+        # Pixel scale is per image (it changes with zoom and framing); the rest
+        # of the physical parameters describe the fluids and the needle, so they
+        # stay the same for the whole batch.
+        self._pixel_scale_by_index = {}  # type: dict
+        self._current_index = 0
+
+    def set_current_index(self, index: int) -> None:
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return
+
+        if index < 0 or index == self._current_index:
+            return
+
+        self._pixel_scale_by_index[self._current_index] = self._pixel_scale
+        self._current_index = index
+
+        pixel_scale = self._pixel_scale_by_index.get(index, math.nan)
+        if pixel_scale != self._pixel_scale:
+            self._pixel_scale = pixel_scale
+            self.changed.emit()
+
+    def params_for_index(self, index: int) -> 'PendantPhysicalParams':
+        """Snapshot of the physical parameters for one image."""
+        self._pixel_scale_by_index[self._current_index] = self._pixel_scale
+
+        return PendantPhysicalParams(
+            drop_density=self._drop_density,
+            continuous_density=self._continuous_density,
+            needle_diameter=self._needle_diameter,
+            pixel_scale=self._pixel_scale_by_index.get(int(index), math.nan),
+            gravity=self._gravity,
+        )
+
     def create(self) -> PendantPhysicalParams:
         return PendantPhysicalParams(
             drop_density=self._drop_density,

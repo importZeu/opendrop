@@ -43,6 +43,7 @@ from opendrop.app.ift.services.features import (
     PendantFeatures,
     PendantFeaturesService,
 )
+from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.utility.bindable import VariableBindable, AccessorBindable
 from opendrop.utility.bindable.typing import Bindable
 
@@ -52,10 +53,12 @@ class IFTPreviewPluginModel:
             self, *,
             image_acquisition: ImageAcquisitionService,
             features_params_factory: PendantFeaturesParamsFactory,
+            physical_params_factory: PendantPhysicalParamsFactory,
             features_service: PendantFeaturesService,
     ) -> None:
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
         self._features_service = features_service
 
         self._watchers = 0
@@ -95,6 +98,7 @@ class IFTPreviewPluginModel:
             new_acquirer_controller = IFTImageSequenceAcquirerController(
                 acquirer=new_acquirer,
                 features_params_factory=self._features_params_factory,
+                physical_params_factory=self._physical_params_factory,
                 features_service=self._features_service,
                 out_image=self.bn_source_image,
                 show_features=self._show_features,
@@ -144,11 +148,13 @@ class IFTImageSequenceAcquirerController(ImageSequenceAcquirerController):
             self, *,
             acquirer: ImageSequenceAcquirer,
             features_params_factory: PendantFeaturesParamsFactory,
+            physical_params_factory: PendantPhysicalParamsFactory,
             features_service: PendantFeaturesService,
             out_image: Bindable,
             show_features: Callable,
     ) -> None:
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
         self._features_service = features_service
         self._show_features = show_features
 
@@ -166,6 +172,21 @@ class IFTImageSequenceAcquirerController(ImageSequenceAcquirerController):
 
         self._features_params_changed_id = \
             features_params_factory.connect('changed', self._features_params_changed)
+
+        # Regions and pixel scale belong to one image: switch them as the user
+        # navigates, so each frame keeps its own boxes and scale.
+        self._showing_index_connection = self.bn_showing_image_index.on_changed.connect(
+            self._hdl_showing_image_index_changed
+        )
+        self._hdl_showing_image_index_changed()
+
+    def _hdl_showing_image_index_changed(self) -> None:
+        index = self.bn_showing_image_index.get()
+        if index is None:
+            return
+
+        self._features_params_factory.set_current_index(index)
+        self._physical_params_factory.set_current_index(index)
 
     def _features_params_changed(self, *_) -> None:
         for fut in self._extracted_features.values():
@@ -220,6 +241,11 @@ class IFTImageSequenceAcquirerController(ImageSequenceAcquirerController):
     def destroy(self) -> None:
         self.__destroyed = True
         self._features_params_factory.disconnect(self._features_params_changed_id)
+
+        if getattr(self, '_showing_index_connection', None) is not None:
+            self._showing_index_connection.disconnect()
+            self._showing_index_connection = None
+
         super().destroy()
 
 

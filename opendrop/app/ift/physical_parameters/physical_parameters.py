@@ -29,6 +29,7 @@
 from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.app.ift.services.features import PendantFeaturesService
 from typing import Optional
+import math
 from gi.repository import GObject, Gtk
 from injector import inject
 
@@ -174,7 +175,7 @@ class IFTPhysicalParametersFormPresenter(Presenter):
     @GObject.Property
     def pixel_scale(self) -> Optional[float]:
         pixel_per_m = self._form.pixel_scale
-        if pixel_per_m is None:
+        if pixel_per_m is None or not math.isfinite(pixel_per_m):
             return None
 
         # The form stores pixels per metre (px_size = 1/pixel_scale is in metres);
