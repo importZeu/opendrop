@@ -157,6 +157,7 @@ class ImageSequenceAcquirerController(AcquirerController):
         if self._showing_image_index is None and len(acquirer_images) > 0:
             self._showing_image_index = 0
             self.bn_showing_image_index.poke()
+            self._publish_current_index()
 
         if self._showing_image_index is None:
             return
@@ -212,10 +213,19 @@ class ImageSequenceAcquirerController(AcquirerController):
 
         idx = clamp(idx, 0, self.bn_num_images.get() - 1)
         self._showing_image_index = idx
+        self._publish_current_index()
         self._update_showing_image()
 
     def _get_num_images(self) -> int:
         return len(self._acquirer.bn_images.get())
+
+    def _publish_current_index(self) -> None:
+        """Tell the acquirer which frame is on screen, so the UI can name it."""
+        index = self._showing_image_index
+        try:
+            self._acquirer.bn_current_index.set(-1 if index is None else index)
+        except AttributeError:
+            pass
 
     def _on_image_registered(self, image_id: Hashable, image: np.ndarray) -> None:
         pass

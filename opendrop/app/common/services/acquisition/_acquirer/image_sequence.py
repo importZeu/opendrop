@@ -44,6 +44,10 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
         self.bn_frame_interval = VariableBindable(None)  # type: Bindable[Optional[int]]
 
+        #: Index of the image currently shown in the preview (kept in sync by the
+        #: preview controller), so controls can show which file is on screen.
+        self.bn_current_index = VariableBindable(0)
+
         # Images as decoded, before any adjustment is applied.
         self._raw_images = []  # type: MutableSequence[np.ndarray]
 

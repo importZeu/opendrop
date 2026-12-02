@@ -38,6 +38,7 @@ of the rotation slider is coalesced: intermediate positions are dropped and only
 the latest angle is rendered, roughly 15 times per second.
 """
 
+import os
 from typing import Callable, Optional, Tuple
 
 from gi.repository import GLib, Gtk
@@ -84,9 +85,11 @@ class ImageRotationModel:
         self.bn_contrast = AccessorBindable(getter=self._get_contrast)
         self.bn_zoom = AccessorBindable(getter=self._get_zoom)
         self.bn_sensitive = AccessorBindable(getter=self._get_sensitive)
+        self.bn_image_name = AccessorBindable(getter=self._get_image_name)
 
         self._zoom = 1.0
         self._images_connection = None
+        self._index_connection = None
 
         self._pending_rotation = None  # type: Optional[float]
         self._rotation_timer = None
@@ -111,9 +114,14 @@ class ImageRotationModel:
             self._images_connection.disconnect()
             self._images_connection = None
 
+        if self._index_connection is not None:
+            self._index_connection.disconnect()
+            self._index_connection = None
+
         acquirer = self._get_acquirer()
         if acquirer is not None:
             self._images_connection = acquirer.bn_images.on_changed.connect(self._hdl_images_changed)
+            self._index_connection = acquirer.bn_current_index.on_changed.connect(self._hdl_images_changed)
 
     def _hdl_images_changed(self) -> None:
         self.poke()
@@ -141,6 +149,25 @@ class ImageRotationModel:
             return False
 
         return len(acquirer.bn_images.get()) > 0
+
+    def _get_image_name(self) -> str:
+        """Name of the file currently shown, e.g. ``12/47 — drop_012.jpg``."""
+        acquirer = self._get_acquirer()
+        if acquirer is None:
+            return ''
+
+        paths = getattr(acquirer, 'bn_last_loaded_paths', None)
+        if paths is None:
+            return ''
+
+        paths = paths.get()
+        index = acquirer.bn_current_index.get()
+        total = len(paths)
+
+        if not paths or index is None or index < 0 or index >= total:
+            return ''
+
+        return '{}/{} — {}'.format(index + 1, total, os.path.basename(str(paths[index])))
 
     def rotate(self, quarters: int) -> None:
         """Rotate the loaded images clockwise by ``quarters`` quarter turns."""
@@ -264,6 +291,7 @@ class ImageRotationModel:
         self.bn_rotation.poke()
         self.bn_contrast.poke()
         self.bn_zoom.poke()
+        self.bn_image_name.poke()
 
     def _hdl_acquirer_changed(self) -> None:
         self._zoom = 1.0
@@ -277,6 +305,10 @@ class ImageRotationModel:
         if self._images_connection is not None:
             self._images_connection.disconnect()
             self._images_connection = None
+
+        if self._index_connection is not None:
+            self._index_connection.disconnect()
+            self._index_connection = None
 
 
 class RotationBar(Gtk.Box):

@@ -67,6 +67,21 @@ class FitCanvas(Canvas):
 
 @image_processor_cs.view(options=['tool_ids', 'plugins', 'rotation'])
 class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
+    STYLE = '''
+    .image-name {
+        background-color: rgba(0, 0, 0, 0.55);
+        color: #ffffff;
+        padding: 2px 8px;
+        border-radius: 4px;
+    }
+    '''
+
+    _STYLE_PROV = Gtk.CssProvider()
+    _STYLE_PROV.load_from_data(bytes(STYLE, 'utf-8'))
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), _STYLE_PROV,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+
     def _do_init(self, tool_ids: Iterable[Any], plugins: Iterable[ComponentFactory],
                  rotation: Optional[Any] = None) -> Gtk.Widget:
         self._widget = Gtk.Grid()
@@ -86,6 +101,17 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
 
         self._canvas.show()
         self._widget.attach(self._canvas, 0, 0, 2, 1)
+
+        # File name of the frame being treated, overlaid on the image.
+        self._name_label = Gtk.Label(xalign=0, label='')
+        self._name_label.get_style_context().add_class('image-name')
+        self._name_label.set_halign(Gtk.Align.START)
+        self._name_label.set_valign(Gtk.Align.START)
+        self._name_label.set_margin_start(12)
+        self._name_label.set_margin_top(10)
+        self._name_label.set_no_show_all(True)
+        self._name_label.set_visible(False)
+        self._widget.attach(self._name_label, 0, 0, 2, 1)
 
         extras_area = Gtk.Grid(hexpand=True, halign=Gtk.Align.END, vexpand=False, margin=5)
         extras_area.show()
@@ -123,6 +149,14 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
             # remove the whole strip (and the frozen build has no console, so the
             # traceback goes to a log file).
             self._adjust_log_section = None
+            self._rotation_model = rotation
+
+            try:
+                self._name_connection = rotation.bn_image_name.on_changed.connect(self._update_image_name)
+                self._update_image_name()
+            except Exception:
+                self._log_adjust_error('wiring the image name label')
+
             try:
                 self._rotation_bar = RotationBar(rotation, margin=5, halign=Gtk.Align.START, hexpand=True)
                 self._widget.attach(self._rotation_bar, 0, 2, 2, 1)
@@ -140,6 +174,11 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._widget.show()
 
         return self._widget
+
+    def _update_image_name(self) -> None:
+        name = self._rotation_model.bn_image_name.get()
+        self._name_label.set_text(name)
+        self._name_label.set_visible(bool(name))
 
     def _log_adjust_error(self, what: str) -> None:
         import os
