@@ -144,6 +144,15 @@ class Canvas(Gtk.DrawingArea, Gtk.Scrollable, ArtistContainer):
         self.queue_allocate()
 
     def set_content_size(self, width: int, height: int) -> None:
+        if (width, height) == self._content_size:
+            return
+
+        # Rotating swaps the image's width and height, and re-rendering can too:
+        # the fit-to-window scale would then jump, which reads as "the zoom was
+        # lost". Keep the magnification that is on screen as the new request.
+        if self._content_size != (0, 0) and self._scale > 0:
+            self._scale_request = self._scale
+
         self._content_size = (width, height)
         self.queue_resize()
 
