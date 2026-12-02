@@ -80,8 +80,20 @@ class ImageSequenceAcquirerController(AcquirerController):
         self._hdl_acquirer_images_changed()
 
     def _hdl_acquirer_images_changed(self) -> None:
-        self._showing_image_index = None
+        # Keep the frame the user is looking at: every adjustment (rotation,
+        # contrast, zoom) re-renders the whole sequence, and resetting the index
+        # here threw the preview back to the first image.
+        previous_index = self._showing_image_index
+
         self._update_image_registry()
+
+        num_images = self.bn_num_images.get()
+
+        if previous_index is None:
+            self._showing_image_index = None
+        else:
+            self._showing_image_index = min(max(previous_index, 0), max(num_images - 1, 0))
+
         self._update_showing_image()
 
     def _update_image_registry(self) -> None:
