@@ -57,11 +57,19 @@ class FitCanvas(Canvas):
     MAX_HEIGHT = 560
 
     def do_get_preferred_width(self):
-        minimum, natural = super().do_get_preferred_width()
+        try:
+            minimum, natural = super().do_get_preferred_width()
+        except Exception:
+            return 240, 480
+
         return min(minimum, self.MAX_WIDTH), min(natural, self.MAX_WIDTH)
 
     def do_get_preferred_height(self):
-        minimum, natural = super().do_get_preferred_height()
+        try:
+            minimum, natural = super().do_get_preferred_height()
+        except Exception:
+            return 180, 360
+
         return min(minimum, self.MAX_HEIGHT), min(natural, self.MAX_HEIGHT)
 
 
@@ -110,23 +118,30 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
 
         # A Gtk.DrawingArea owns its own GdkWindow, so a sibling label gets
         # painted underneath it; GtkOverlay puts the label in a window above.
-        self._canvas_overlay = Gtk.Overlay()
-        self._canvas_overlay.add(self._canvas)
+        # If the overlay is not available for any reason, fall back to placing
+        # the canvas directly — the page must never come up empty.
+        try:
+            self._canvas_overlay = Gtk.Overlay()
+            self._canvas_overlay.add(self._canvas)
 
-        # File name of the frame being treated, overlaid on the image.
-        self._name_label = Gtk.Label(xalign=0, label='')
-        self._name_label.get_style_context().add_class('image-name')
-        self._name_label.set_halign(Gtk.Align.START)
-        self._name_label.set_valign(Gtk.Align.START)
-        self._name_label.set_margin_start(12)
-        self._name_label.set_margin_top(10)
-        self._name_label.set_no_show_all(True)
-        self._name_label.set_visible(False)
-        self._canvas_overlay.add_overlay(self._name_label)
-        self._canvas_overlay.set_overlay_pass_through(self._name_label, True)
+            # File name of the frame being treated, overlaid on the image.
+            self._name_label = Gtk.Label(xalign=0, label='')
+            self._name_label.get_style_context().add_class('image-name')
+            self._name_label.set_halign(Gtk.Align.START)
+            self._name_label.set_valign(Gtk.Align.START)
+            self._name_label.set_margin_start(12)
+            self._name_label.set_margin_top(10)
+            self._name_label.set_no_show_all(True)
+            self._name_label.set_visible(False)
+            self._canvas_overlay.add_overlay(self._name_label)
+            self._canvas_overlay.set_overlay_pass_through(self._name_label, True)
 
-        self._canvas_overlay.show()
-        self._widget.attach(self._canvas_overlay, 0, 0, 2, 1)
+            self._canvas_overlay.show()
+            self._widget.attach(self._canvas_overlay, 0, 0, 2, 1)
+        except Exception:
+            self._log_adjust_error('building the canvas overlay')
+            self._name_label = None
+            self._widget.attach(self._canvas, 0, 0, 2, 1)
 
         extras_area = Gtk.Grid(hexpand=True, halign=Gtk.Align.END, vexpand=False, margin=5)
         extras_area.show()
@@ -191,6 +206,9 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         return self._widget
 
     def _update_image_name(self) -> None:
+        if getattr(self, '_name_label', None) is None:
+            return
+
         name = self._rotation_model.bn_image_name.get()
         self._name_label.set_text(name)
         self._name_label.set_visible(bool(name))

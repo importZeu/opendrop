@@ -54,6 +54,26 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
         self._service = service
 
     def after_view_init(self) -> None:
+        try:
+            self._build_image_processor()
+        except Exception:
+            self._log_build_error()
+
+    def _log_build_error(self) -> None:
+        """Leave a traceback where it can be read (the frozen build has no console)."""
+        import os
+        import tempfile
+        import traceback
+
+        path = os.path.join(tempfile.gettempdir(), 'opendrop-error.log')
+        try:
+            with open(path, 'a', encoding='utf-8') as fp:
+                fp.write('\n=== failed while building the image processor ===\n')
+                traceback.print_exc(file=fp)
+        except Exception:
+            pass
+
+    def _build_image_processor(self) -> None:
         self._image_processor_component = image_processor_cs.factory(
             active_tool=self._service.bn_active_tool,
             tool_ids=[

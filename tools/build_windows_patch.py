@@ -16,6 +16,7 @@ MODULES = [
     'opendrop/app/common/services/acquisition/_acquirer/local_storage.py',
     'opendrop/app/common/image_acquisition/configurator/local_storage/component.py',
     'opendrop/widgets/file_chooser_button.py',
+    'opendrop/__main__.py',
     'opendrop/widgets/canvas/_canvas.py',
     'opendrop/app/common/image_processing/rotation.py',
     'opendrop/app/common/image_processing/image_processor/component.py',

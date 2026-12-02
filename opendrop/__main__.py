@@ -27,14 +27,38 @@
 
 
 import sys
+import os
+import tempfile
+import traceback
+
 from opendrop.app import OpendropApplication
 from opendrop.appfw import Injector
+
+
+ERROR_LOG = os.path.join(tempfile.gettempdir(), 'opendrop-error.log')
+
+
+def _install_error_log() -> None:
+    """Write uncaught exceptions somewhere readable — the frozen build has no console."""
+    def hook(exc_type, exc_value, exc_tb) -> None:
+        try:
+            with open(ERROR_LOG, 'a', encoding='utf-8') as fp:
+                fp.write('\n=== uncaught exception ===\n')
+                traceback.print_exception(exc_type, exc_value, exc_tb, file=fp)
+        except Exception:
+            pass
+
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+    sys.excepthook = hook
 
 
 def main(*argv) -> int:
     # https://stackoverflow.com/questions/13514031/py2exe-with-multiprocessing-fails-to-run-the-processes#27547300
     import multiprocessing
     multiprocessing.freeze_support()
+
+    _install_error_log()
 
     injector = Injector()
     app = injector.create_object(OpendropApplication)
