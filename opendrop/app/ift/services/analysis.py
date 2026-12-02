@@ -57,10 +57,13 @@ class PendantAnalysisService:
     def __init__(self, *, injector: Injector) -> None:
         self._injector = injector
 
-    def analyse(self, image: InputImage) -> 'PendantAnalysisJob':
+    def analyse(self, image: InputImage, features_params=None) -> 'PendantAnalysisJob':
         return self._injector.create_object(
             PendantAnalysisJob,
-            {'input_image': image},
+            {
+                'input_image': image,
+                'features_params': features_params,
+            },
         )
 
 
@@ -83,6 +86,7 @@ class PendantAnalysisJob:
     def __init__(
             self,
             input_image: InputImage,
+            features_params=None,
             *,
             physical_params_factory: PendantPhysicalParamsFactory,
             features_params_factory: PendantFeaturesParamsFactory,
@@ -91,6 +95,7 @@ class PendantAnalysisJob:
     ) -> None:
         self._loop = asyncio.get_event_loop()
 
+        self._features_params = features_params
         self._features_params_factory = features_params_factory
         self._physical_params_factory = physical_params_factory
 
@@ -176,7 +181,7 @@ class PendantAnalysisJob:
         # Set given image to be readonly to prevent introducing some accidental bugs.
         self._image.flags.writeable = False
 
-        features_params = self._features_params_factory.create()
+        features_params = self._features_params or self._features_params_factory.create()
         self.bn_drop_region.set(features_params.drop_region)
         self.bn_needle_region.set(features_params.needle_region)
         self.bn_canny_max.set(features_params.thresh2)

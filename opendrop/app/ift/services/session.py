@@ -62,6 +62,7 @@ class IFTSession(GObject.Object):
             self,
             image_acquisition: ImageAcquisitionService,
             features_service: PendantFeaturesService,
+            features_params_factory: PendantFeaturesParamsFactory,
             ylfit_service: YoungLaplaceFitService,
             analysis_service: PendantAnalysisService,
     ) -> None:
@@ -69,6 +70,7 @@ class IFTSession(GObject.Object):
         self._analyses_saved = False
 
         self._image_acquisition = image_acquisition
+        self._features_params_factory = features_params_factory
 
         self._features_service = features_service
         self._ylfit_service = ylfit_service
@@ -108,8 +110,14 @@ class IFTSession(GObject.Object):
 
         input_images = self._image_acquisition.acquire_images()
 
+        # Each image is analysed with its own regions of interest, snapshotted
+        # here so the jobs do not read whatever is selected on screen later.
         self._analyses = tuple(
-            self._analysis_service.analyse(im) for im in input_images
+            self._analysis_service.analyse(
+                image,
+                features_params=self._features_params_factory.params_for_index(index),
+            )
+            for index, image in enumerate(input_images)
         )
         self._analyses_saved = False
         self.notify('analyses')

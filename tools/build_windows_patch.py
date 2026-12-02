@@ -25,6 +25,8 @@ MODULES = [
     'opendrop/app/conan/image_processing/services/image_processing.py',
     'opendrop/app/ift/services/analysis.py',
     'opendrop/app/ift/services/features.py',
+    'opendrop/app/ift/services/session.py',
+    'opendrop/app/ift/ift_experiment.py',
     'opendrop/app/ift/physical_parameters/physical_parameters.py',
     'opendrop/app/ift/report/overview/overview.py',
 ]

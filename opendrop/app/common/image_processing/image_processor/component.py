@@ -100,7 +100,11 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._canvas.connect('scroll-event', self._hdl_canvas_scroll)
 
         self._canvas.show()
-        self._widget.attach(self._canvas, 0, 0, 2, 1)
+
+        # A Gtk.DrawingArea owns its own GdkWindow, so a sibling label gets
+        # painted underneath it; GtkOverlay puts the label in a window above.
+        self._canvas_overlay = Gtk.Overlay()
+        self._canvas_overlay.add(self._canvas)
 
         # File name of the frame being treated, overlaid on the image.
         self._name_label = Gtk.Label(xalign=0, label='')
@@ -111,7 +115,11 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._name_label.set_margin_top(10)
         self._name_label.set_no_show_all(True)
         self._name_label.set_visible(False)
-        self._widget.attach(self._name_label, 0, 0, 2, 1)
+        self._canvas_overlay.add_overlay(self._name_label)
+        self._canvas_overlay.set_overlay_pass_through(self._name_label, True)
+
+        self._canvas_overlay.show()
+        self._widget.attach(self._canvas_overlay, 0, 0, 2, 1)
 
         extras_area = Gtk.Grid(hexpand=True, halign=Gtk.Align.END, vexpand=False, margin=5)
         extras_area.show()

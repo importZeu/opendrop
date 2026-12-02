@@ -53,6 +53,54 @@ class PendantFeaturesParamsFactory(GObject.Object):
     _thresh1 = 80.0
     _thresh2 = 160.0
 
+    def __init__(self) -> None:
+        super().__init__()
+
+        # Regions are per image: index -> (drop_region, needle_region). The
+        # properties below always show the entry of the image being displayed.
+        self._regions_by_index = {}  # type: dict
+        self._current_index = 0
+
+    def set_current_index(self, index: int) -> None:
+        """Show the regions belonging to ``index`` (called as the user navigates)."""
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return
+
+        if index < 0 or index == self._current_index:
+            return
+
+        self._remember_current_regions()
+        self._current_index = index
+        self._restore_current_regions()
+
+    def _remember_current_regions(self) -> None:
+        self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
+
+    def _restore_current_regions(self) -> None:
+        drop_region, needle_region = self._regions_by_index.get(self._current_index, (None, None))
+
+        if drop_region is self._drop_region and needle_region is self._needle_region:
+            return
+
+        self._drop_region = drop_region
+        self._needle_region = needle_region
+        self.changed.emit()
+
+    def params_for_index(self, index: int) -> 'PendantFeaturesParams':
+        """Snapshot of the parameters for one image, used when analysing it."""
+        self._remember_current_regions()
+
+        drop_region, needle_region = self._regions_by_index.get(int(index), (None, None))
+
+        return PendantFeaturesParams(
+            drop_region=drop_region,
+            needle_region=needle_region,
+            thresh1=self._thresh1,
+            thresh2=self._thresh2,
+        )
+
     def create(self) -> 'PendantFeaturesParams':
         return PendantFeaturesParams(
             drop_region=self._drop_region,
@@ -90,6 +138,7 @@ class PendantFeaturesParamsFactory(GObject.Object):
     @drop_region.setter
     def drop_region(self, region: Optional[Rect2[int]]) -> None:
         self._drop_region = region
+        self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
         self.changed.emit()
 
     @GObject.Property
@@ -99,6 +148,7 @@ class PendantFeaturesParamsFactory(GObject.Object):
     @needle_region.setter
     def needle_region(self, region: Optional[Rect2[int]]) -> None:
         self._needle_region = region
+        self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
         self.changed.emit()
 
 

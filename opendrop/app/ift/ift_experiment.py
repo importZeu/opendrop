@@ -88,7 +88,12 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         if cur_page == 0:
             self.host.next_page()
         elif cur_page == 1:
-            self.start_analyses()
+            try:
+                self.start_analyses()
+            except Exception as error:
+                self.show_start_error(error)
+                return
+
             self.host.next_page()
         else:
             # Ignore, on last page.
@@ -107,6 +112,28 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
 
     def start_analyses(self) -> None:
         self.session.start_analyses()
+
+    def show_start_error(self, error: Exception) -> None:
+        """Tell the user why 'Analyse' did nothing, instead of failing silently."""
+        message = str(error) or error.__class__.__name__
+
+        if 'frame_interval' in message:
+            message = (
+                'As imagens têm um intervalo de tempo inválido.\n\n'
+                'Volte à página Acquisition e preencha "Frame interval (s)" com um valor '
+                'maior que zero (por exemplo 1) quando há mais de uma imagem.'
+            )
+
+        dialog = Gtk.MessageDialog(
+            parent=self.host,
+            modal=True,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text='Não foi possível iniciar a análise',
+        )
+        dialog.format_secondary_text(message)
+        dialog.run()
+        dialog.destroy()
 
     def clear_analyses(self) -> None:
         self.session.clear_analyses()

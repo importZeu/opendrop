@@ -65,6 +65,7 @@ class ImageRotationModel:
             on_rotate: Optional[Callable[[float, int, int], None]] = None,
             on_zoom: Optional[Callable[[float, int, int, Optional[Tuple[float, float]]], None]] = None,
             get_zoom_anchor: Optional[Callable[[], Optional[Tuple[float, float]]]] = None,
+            on_index_changed: Optional[Callable[[], None]] = None,
     ) -> None:
         """
         :param on_rotate: Called as ``on_rotate(degrees, height, width)`` after
@@ -80,6 +81,7 @@ class ImageRotationModel:
         self._on_rotate = on_rotate
         self._on_zoom = on_zoom
         self._get_zoom_anchor = get_zoom_anchor
+        self._on_index_changed = on_index_changed
 
         self.bn_rotation = AccessorBindable(getter=self._get_rotation)
         self.bn_contrast = AccessorBindable(getter=self._get_contrast)
@@ -124,6 +126,9 @@ class ImageRotationModel:
             self._index_connection = acquirer.bn_current_index.on_changed.connect(self._hdl_images_changed)
 
     def _hdl_images_changed(self) -> None:
+        if self._on_index_changed is not None:
+            self._on_index_changed()
+
         self.poke()
 
     def _get_rotation(self) -> float:

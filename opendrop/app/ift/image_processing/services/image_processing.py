@@ -70,6 +70,7 @@ class IFTImageProcessingModel:
             on_rotate=self._hdl_images_rotated,
             on_zoom=self._hdl_images_zoomed,
             get_zoom_anchor=self._get_zoom_anchor,
+            on_index_changed=self._hdl_index_changed,
         )
 
         region_clip = AccessorBindable(
@@ -107,6 +108,15 @@ class IFTImageProcessingModel:
                 prop_name,
                 rotate_rect_by_angle(region, degrees, height, width),
             )
+
+    def _hdl_index_changed(self) -> None:
+        """Regions are per image: tell the factory which image is on screen."""
+        acquirer = self._image_acquisition.bn_acquirer.get()
+        index = getattr(acquirer, 'bn_current_index', None)
+        if index is None:
+            return
+
+        self._features_params_factory.set_current_index(index.get())
 
     def _get_zoom_anchor(self):
         """Magnify about the drop region, falling back to the image centre."""

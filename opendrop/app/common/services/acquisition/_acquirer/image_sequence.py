@@ -42,7 +42,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
     def __init__(self) -> None:
         self.bn_images = VariableBindable(tuple())  # type: Bindable[Sequence[np.ndarray]]
 
-        self.bn_frame_interval = VariableBindable(None)  # type: Bindable[Optional[int]]
+        self.bn_frame_interval = VariableBindable(1.0)  # type: Bindable[Optional[int]]
 
         #: Index of the image currently shown in the preview (kept in sync by the
         #: preview controller), so controls can show which file is on screen.
