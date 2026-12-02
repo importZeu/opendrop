@@ -223,6 +223,11 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._ruler_toggle.connect('toggled', self._hdl_ruler_toggled)
         row.pack_start(self._ruler_toggle, False, False, 0)
 
+        clear_btn = Gtk.Button(label='Clear', relief=Gtk.ReliefStyle.NORMAL)
+        clear_btn.set_tooltip_text('Remove all rulers')
+        clear_btn.connect('clicked', lambda *_: self._clear_rulers())
+        row.pack_start(clear_btn, False, False, 0)
+
         self._ruler_status = Gtk.Label(xalign=0, label='')
         row.pack_start(self._ruler_status, False, False, 4)
 
@@ -234,14 +239,15 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._rotation_bar.pack_start(row, False, False, 0)
         row.show_all()
 
-        self._ruler_center = None
-        self._ruler_radius = 0.0
+        self._rulers = []          # [{'center': (x, y), 'radius': float}, ...]
+        self._ruler_artists = []   # [(horizontal artist, vertical artist), ...]
         self._ruler_dragging = False
+        self._button_state = 0
 
-        self._ruler_h = LineArtist(stroke_color=(1.0, 0.25, 0.25), stroke_width=1, scale_strokes=False)
-        self._ruler_v = LineArtist(stroke_color=(1.0, 0.25, 0.25), stroke_width=1, scale_strokes=False)
-        self._canvas.add_artist(self._ruler_h, z_index=5)
-        self._canvas.add_artist(self._ruler_v, z_index=5)
+        # The canvas 'cursor-*' signals only carry the position; modifiers live on
+        # the Gdk event, so remember them when the button goes down.
+        self._canvas.connect('button-press-event', self._hdl_canvas_button_state)
+        self._canvas.connect('button-release-event', self._hdl_canvas_button_state)
 
         self._canvas.connect('cursor-down', lambda _c, pos: self._hdl_ruler_cursor_down(pos))
         self._canvas.connect('cursor-motion', lambda _c, pos: self._hdl_ruler_cursor_motion(pos))
@@ -249,14 +255,15 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
 
         self.presenter.bn_active_tool.on_changed.connect(self._hdl_active_tool_changed)
 
+    def _hdl_canvas_button_state(self, widget, event) -> bool:
+        self._button_state = event.state
+        return False  # let the canvas emit cursor-down/up as usual
+
     def _hdl_ruler_toggled(self, button: Gtk.ToggleButton) -> None:
         if button.get_active():
             # A drawing tool and the ruler would both react to the same drag.
             self.presenter.activate_tool(None)
-            self._ruler_center = None
-            self._ruler_radius = 0.0
-            self._draw_ruler()
-            self._update_ruler_status()
+            self._clear_rulers()
         else:
             self._ruler_dragging = False
 
@@ -268,50 +275,96 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         if not self._ruler_toggle.get_active():
             return
 
-        self._ruler_center = (float(pos[0]), float(pos[1]))
-        self._ruler_radius = 0.0
+        center = (float(pos[0]), float(pos[1]))
+        shift = bool(self._button_state & Gdk.ModifierType.SHIFT_MASK \
+                     or self._button_state & Gdk.ModifierType.CONTROL_MASK)
+
+        if shift or not self._rulers:
+            # Shift (or Ctrl) + click adds another ruler.
+            self._rulers.append({'center': center, 'radius': 0.0})
+        else:
+            # Plain click moves the most recent ruler to the new point.
+            self._rulers[-1] = {'center': center, 'radius': 0.0}
+
         self._ruler_dragging = True
 
-        self._draw_ruler()
+        self._sync_ruler_artists()
+        self._draw_rulers()
         self._update_ruler_status()
 
     def _hdl_ruler_cursor_motion(self, pos) -> None:
-        if not self._ruler_dragging or self._ruler_center is None:
+        if not self._ruler_dragging or not self._rulers:
             return
 
-        dx = float(pos[0]) - self._ruler_center[0]
-        dy = float(pos[1]) - self._ruler_center[1]
+        ruler = self._rulers[-1]
+        dx = float(pos[0]) - ruler['center'][0]
+        dy = float(pos[1]) - ruler['center'][1]
 
-        self._ruler_radius = math.hypot(dx, dy)
+        ruler['radius'] = math.hypot(dx, dy)
 
-        self._draw_ruler()
+        self._draw_rulers()
         self._update_ruler_status()
 
     def _hdl_ruler_cursor_up(self, pos) -> None:
         self._ruler_dragging = False
+        self._button_state = 0
 
-    def _draw_ruler(self) -> None:
-        center = self._ruler_center
-        radius = self._ruler_radius
+    def _clear_rulers(self) -> None:
+        self._rulers = []
+        self._ruler_dragging = False
 
-        if center is None or radius < 1.0:
-            self._ruler_h.props.line = None
-            self._ruler_v.props.line = None
-            return
+        for horizontal, vertical in self._ruler_artists:
+            self._canvas.remove_artist(horizontal)
+            self._canvas.remove_artist(vertical)
+        self._ruler_artists = []
 
-        cx, cy = center
+        self._update_ruler_status()
 
-        self._ruler_h.props.line = Line2((cx - radius, cy), (cx + radius, cy))
-        self._ruler_v.props.line = Line2((cx, cy - radius), (cx, cy + radius))
+    def _sync_ruler_artists(self) -> None:
+        palette = (
+            (1.0, 0.30, 0.30),
+            (0.30, 0.75, 1.0),
+            (0.35, 0.90, 0.45),
+            (1.0, 0.85, 0.25),
+        )
+
+        while len(self._ruler_artists) < len(self._rulers):
+            color = palette[len(self._ruler_artists) % len(palette)]
+
+            horizontal = LineArtist(stroke_color=color, stroke_width=1, scale_strokes=False)
+            vertical = LineArtist(stroke_color=color, stroke_width=1, scale_strokes=False)
+
+            self._canvas.add_artist(horizontal, z_index=5)
+            self._canvas.add_artist(vertical, z_index=5)
+
+            self._ruler_artists.append((horizontal, vertical))
+
+    def _draw_rulers(self) -> None:
+        for (horizontal, vertical), ruler in zip(self._ruler_artists, self._rulers):
+            cx, cy = ruler['center']
+            radius = ruler['radius']
+
+            if radius < 1.0:
+                horizontal.props.line = None
+                vertical.props.line = None
+                continue
+
+            horizontal.props.line = Line2((cx - radius, cy), (cx + radius, cy))
+            vertical.props.line = Line2((cx, cy - radius), (cx, cy + radius))
 
     def _update_ruler_status(self) -> None:
-        if self._ruler_center is None:
-            self._ruler_status.set_text('')
-        elif self._ruler_radius < 1.0:
-            self._ruler_status.set_text('hold and drag to stretch')
+        count = len(self._rulers)
+
+        if count == 0:
+            self._ruler_status.set_text('shift + click adds a ruler')
+            return
+
+        radius = self._rulers[-1]['radius']
+        if radius < 1.0:
+            self._ruler_status.set_text('{} ruler(s) — hold and drag to stretch'.format(count))
         else:
-            self._ruler_status.set_text('arm {:.0f} px ({:.0f} px across)'.format(
-                self._ruler_radius, 2 * self._ruler_radius))
+            self._ruler_status.set_text('{} ruler(s) — arm {:.0f} px ({:.0f} px across)'.format(
+                count, radius, 2 * radius))
 
     def _get_tool_item(self, tool_id: Any) -> ToolItemRef:
         return self._tool_item_refs[tool_id]
