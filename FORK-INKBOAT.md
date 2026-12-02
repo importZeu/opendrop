@@ -23,6 +23,8 @@ Na página **Preparation**, abaixo da barra de ferramentas:
 | `Zoom +` | amplia em 1,5× em torno da região da gota (ou do centro), **permanente**: recorta e reescala os pixels; o pixel scale é multiplicado pelo mesmo fator |
 | **roda do mouse** sobre a imagem | zoom só de visualização (instantâneo, não mexe nos pixels); `Reset view` volta ao enquadramento |
 | **`Ruler`** | liga a cruz de referência: clique na imagem para pôr o centro, segure e arraste para esticar os braços; o comprimento aparece em px |
+| **`Shift` + clique** (ou `Ctrl`) | adiciona **outra** régua, com cor própria; clique simples reposiciona a última, `Clear` apaga todas |
+| etiqueta no canto da imagem | nome do arquivo em tratamento (`12/47 — water_in_air012.jpg`) |
 | **Apply as new image** | grava a rotação/contraste **nos pixels**: passa a ser a “nova imagem”, e imagens carregadas depois recebem a mesma correção |
 
 Os controles só ficam ativos depois que imagens são carregadas (antes disso aparecem desabilitados).
@@ -34,6 +36,12 @@ Na página Preparation, ao lado de **Pixel scale (px/mm)** há o botão **From n
 O preenchimento é automático enquanto o campo estiver vazio — se você digitar um valor à mão, ele é
 respeitado; o botão continua disponível para recalcular quando quiser (passe o mouse para ver o
 diâmetro detectado em px).
+
+> [!note] Correção de unidade (build 3.5.0+)
+> O campo mostrava px/mm mas lia o valor interno (px/m) multiplicando por 1000: um `527,08 px/mm`
+> aparecia como `527080959`. Era só a leitura — o valor gravado pelo botão já estava em px/m, então
+> as tensões calculadas antes disso continuam válidas. Se você viu o número gigante, clique em
+> **From needle** de novo depois de atualizar o build.
 
 Na página **Analysis**, botão **Copy values** acima da tabela copia todas as linhas com cabeçalho,
 uma linha por imagem (`Image`, `Time [s]`, `IFT [mN/m]`, `Volume [mm^3]`, `Surface area [mm^2]`,
