@@ -177,8 +177,10 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         if pixel_per_m is None:
             return None
 
-        # Return pixel per millimeters.
-        return pixel_per_m * 1000
+        # The form stores pixels per metre (px_size = 1/pixel_scale is in metres);
+        # this field shows pixels per millimetre, so divide by 1000. Multiplying
+        # here was displaying a value a million times too large.
+        return pixel_per_m / 1000
 
     @pixel_scale.setter
     def pixel_scale(self, pixel_per_mm: Optional[float]) -> None:
