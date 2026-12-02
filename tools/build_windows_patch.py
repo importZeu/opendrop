@@ -1,0 +1,54 @@
+"""Compile the fork's changed modules to .pyc (CPython 3.8) inside a copy of the
+shipped OpenDrop 3.3.2 Windows build, so the frozen app runs our code.
+
+Run with the 3.8 interpreter:
+    py38 python build_windows_patch.py <repo> <dist-dir>
+"""
+import os
+import py_compile
+import sys
+from pathlib import Path
+
+MODULES = [
+    'opendrop/utility/rotation.py',
+    'opendrop/app/common/services/acquisition/_acquirer/base.py',
+    'opendrop/app/common/services/acquisition/_acquirer/image_sequence.py',
+    'opendrop/app/common/services/acquisition/_acquirer/local_storage.py',
+    'opendrop/app/common/image_acquisition/configurator/local_storage/component.py',
+    'opendrop/widgets/file_chooser_button.py',
+    'opendrop/app/common/image_processing/rotation.py',
+    'opendrop/app/common/image_processing/image_processor/component.py',
+    'opendrop/app/ift/image_processing/image_processing.py',
+    'opendrop/app/ift/image_processing/services/image_processing.py',
+    'opendrop/app/conan/image_processing/image_processing.py',
+    'opendrop/app/conan/image_processing/services/image_processing.py',
+    'opendrop/app/ift/services/analysis.py',
+    'opendrop/app/ift/report/overview/overview.py',
+]
+
+
+def main(repo: str, dist: str) -> int:
+    src_root = Path(repo)
+    lib_root = Path(dist) / 'opendrop' / 'lib'
+
+    print('python:', sys.version)
+    print('src   :', src_root)
+    print('dst   :', lib_root)
+
+    missing = [m for m in MODULES if not (src_root / m).is_file()]
+    if missing:
+        print('missing source files:', missing)
+        return 1
+
+    for rel in MODULES:
+        src = src_root / rel
+        dst = lib_root / (rel[:-3] + '.pyc')
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        py_compile.compile(str(src), cfile=str(dst), dfile=rel, doraise=True, optimize=0)
+        print('{:6d} bytes  {}'.format(dst.stat().st_size, dst.relative_to(lib_root)))
+
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1], sys.argv[2]))

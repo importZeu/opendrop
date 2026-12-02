@@ -47,7 +47,16 @@ class FileChooserButton(Gtk.Button):
         self._file_paths: Tuple[str] = tuple()
 
         self.dialog_title = dialog_title
-        self.file_filter = file_filter
+
+        # Accept a single filter or a sequence of filters (shown as a drop-down
+        # in the file dialog).
+        if file_filter is None:
+            self.file_filters = ()
+        elif isinstance(file_filter, Gtk.FileFilter):
+            self.file_filters = (file_filter,)
+        else:
+            self.file_filters = tuple(file_filter)
+
         self.select_multiple = select_multiple
 
         self._active_dialog: Optional[Gtk.FileChooserNative] = None
@@ -65,8 +74,13 @@ class FileChooserButton(Gtk.Button):
         )
 
         self._active_dialog.props.modal = True
-        self._active_dialog.props.select_multiple = True
-        self._active_dialog.props.filter = self.file_filter
+        self._active_dialog.props.select_multiple = self.select_multiple
+
+        for file_filter in self.file_filters:
+            self._active_dialog.add_filter(file_filter)
+
+        if self.file_filters:
+            self._active_dialog.props.filter = self.file_filters[0]
 
         def hdl_file_chooser_dialog_response(dialog: Gtk.FileChooserDialog, response: Gtk.ResponseType):
             if response == Gtk.ResponseType.ACCEPT:

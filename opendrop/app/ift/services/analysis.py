@@ -102,6 +102,9 @@ class PendantAnalysisJob:
 
         self._input_image = input_image
 
+        #: Path of the image file this analysis was made from, if applicable.
+        self.source_path = getattr(input_image, 'source_path', None)
+
         self._status = self.Status.WAITING_FOR_IMAGE
         self.bn_status = AccessorBindable(
             getter=self._get_status,

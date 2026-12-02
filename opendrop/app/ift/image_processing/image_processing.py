@@ -73,7 +73,8 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
                     model=self._service.preview_plugin,
                     z_index=DrawPriority.BACKGROUND,
                 ),
-            ]
+            ],
+            rotation=self._service.rotation,
         ).create()
         self._image_processor_component.view_rep.show()
 

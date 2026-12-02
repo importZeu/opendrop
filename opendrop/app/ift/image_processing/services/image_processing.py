@@ -30,6 +30,7 @@ from typing import Optional
 
 from injector import inject, singleton
 from opendrop.app.common.services.acquisition import ImageAcquisitionService
+from opendrop.app.common.image_processing.rotation import ImageRotationModel
 from opendrop.app.common.image_processing.plugins.define_region import (
     DefineRegionPluginModel,
 )
@@ -39,6 +40,7 @@ from opendrop.app.ift.services.features import (
 )
 from opendrop.utility.bindable import AccessorBindable, VariableBindable
 from opendrop.utility.bindable.gextension import GObjectPropertyBindable
+from opendrop.utility.rotation import rotate_rect_by_angle
 from opendrop.geometry import Rect2
 
 from .plugins import ToolID
@@ -56,8 +58,14 @@ class IFTImageProcessingModel:
             features_service: PendantFeaturesService,
     ) -> None:
         self._image_acquisition = image_acquisition
+        self._features_params_factory = features_params_factory
 
         self.bn_active_tool = VariableBindable(ToolID.DROP_REGION)
+
+        self.rotation = ImageRotationModel(
+            image_acquisition=image_acquisition,
+            on_rotate=self._hdl_images_rotated,
+        )
 
         region_clip = AccessorBindable(
             getter=self._get_region_clip
@@ -78,6 +86,22 @@ class IFTImageProcessingModel:
             features_params_factory=features_params_factory,
             features_service=features_service,
         )
+
+    def _hdl_images_rotated(self, degrees: float, height: int, width: int) -> None:
+        """Move the regions of interest into the new coordinate frame.
+
+        ``height`` and ``width`` are the dimensions of the image *before* the
+        rotation, so the regions stay over the same part of the drop.
+        """
+        for prop_name in ('drop-region', 'needle-region'):
+            region = self._features_params_factory.get_property(prop_name)
+            if region is None:
+                continue
+
+            self._features_params_factory.set_property(
+                prop_name,
+                rotate_rect_by_angle(region, degrees, height, width),
+            )
 
     def _get_region_clip(self) -> Optional[Rect2[int]]:
         image_size_hint = self._image_acquisition.get_image_size_hint()

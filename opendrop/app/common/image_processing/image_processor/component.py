@@ -27,7 +27,7 @@
 
 
 from collections import OrderedDict
-from typing import Any, Iterable, Callable
+from typing import Any, Iterable, Callable, Optional
 
 from gi.repository import Gtk, Gdk
 
@@ -35,14 +35,16 @@ from opendrop.mvp import View, Presenter, ComponentSymbol
 from opendrop.mvp.typing import ComponentFactory
 from opendrop.utility.bindable.typing import Bindable
 from opendrop.widgets.canvas import Canvas, CanvasAlign
+from opendrop.app.common.image_processing.rotation import RotationBar
 from .tool_panel.component import tool_panel_cs, ToolItemRef
 
 image_processor_cs = ComponentSymbol()  # type: ComponentSymbol[Gtk.Widget]
 
 
-@image_processor_cs.view(options=['tool_ids', 'plugins'])
+@image_processor_cs.view(options=['tool_ids', 'plugins', 'rotation'])
 class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
-    def _do_init(self, tool_ids: Iterable[Any], plugins: Iterable[ComponentFactory]) -> Gtk.Widget:
+    def _do_init(self, tool_ids: Iterable[Any], plugins: Iterable[ComponentFactory],
+                 rotation: Optional[Any] = None) -> Gtk.Widget:
         self._widget = Gtk.Grid()
 
         self._canvas = Canvas(align=CanvasAlign.FIT, can_focus=True, hexpand=True, vexpand=True)
@@ -89,6 +91,10 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         self._tool_panel_area.show()
         self._widget.attach(self._tool_panel_area, 0, 1, 1, 1)
 
+        if rotation is not None:
+            self._rotation_bar = RotationBar(rotation, margin=5, halign=Gtk.Align.START, hexpand=True)
+            self._widget.attach(self._rotation_bar, 0, 2, 2, 1)
+
         self._widget.show()
 
         return self._widget
@@ -97,6 +103,10 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
         return self._tool_item_refs[tool_id]
 
     def _do_destroy(self) -> None:
+        rotation_bar = getattr(self, '_rotation_bar', None)
+        if rotation_bar is not None:
+            rotation_bar.disconnect()
+
         self._widget.destroy()
 
 
@@ -115,10 +125,11 @@ class ImageProcessorPluginViewContext:
         return self._do_get_tool_item(tool_id)
 
 
-@image_processor_cs.presenter(options=['active_tool'])
+@image_processor_cs.presenter(options=['active_tool', 'rotation'])
 class ImageProcessorPresenter(Presenter['ImageProcessorView']):
-    def _do_init(self, active_tool: Bindable[Any]) -> None:
+    def _do_init(self, active_tool: Bindable[Any], rotation: Optional[Any] = None) -> None:
         self.bn_active_tool = active_tool
+        self.rotation = rotation
 
     def activate_tool(self, tool_id: Any) -> None:
         self.bn_active_tool.set(tool_id)

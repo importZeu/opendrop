@@ -27,7 +27,7 @@
 
 
 from pathlib import Path
-from typing import Union, Sequence, MutableSequence
+from typing import Union, Sequence, MutableSequence, Optional
 
 import cv2
 import numpy as np
@@ -54,9 +54,17 @@ class LocalStorageAcquirer(ImageSequenceAcquirer):
             if image is None:
                 raise ValueError(f"Failed to load image from '{image_path}'")
 
-            image.flags.writeable = False
-
             images.append(image)
 
-        self.bn_images.set(images)
+        # Keeps the current rotation, so that rotating a loaded sequence and then
+        # loading more images keeps everything upright.
+        self._set_raw_images(images)
         self.bn_last_loaded_paths.set(tuple(image_paths))
+
+    def _get_source_path(self, index: int) -> Optional[str]:
+        image_paths = self.bn_last_loaded_paths.get()
+        if index >= len(image_paths):
+            return None
+
+        return str(image_paths[index])
+

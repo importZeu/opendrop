@@ -61,16 +61,33 @@ class LocalStorageView(View['LocalStoragePresenter', Gtk.Widget]):
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), _STYLE_PROV, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
     _FILE_INPUT_FILTER = Gtk.FileFilter()
+    _FILE_INPUT_FILTER.set_name('Supported images')
 
-    # OpenCV supported image types
+    # OpenCV supported image types. Patterns are added as well as MIME types
+    # because the native Windows file dialog only understands patterns, and MIME
+    # type lookups by extension are not reliable there (JPEG files were hidden).
+    for _extension in (
+            'png', 'jpg', 'jpeg', 'jpe', 'jfif',
+            'bmp', 'tif', 'tiff',
+            'jp2', 'j2k', 'webp',
+            'pgm', 'ppm', 'pnm', 'hdr',
+    ):
+        _FILE_INPUT_FILTER.add_pattern('*.{}'.format(_extension))
+        _FILE_INPUT_FILTER.add_pattern('*.{}'.format(_extension.upper()))
+
     _FILE_INPUT_FILTER.add_mime_type('image/bmp')
     _FILE_INPUT_FILTER.add_mime_type('image/png')
     _FILE_INPUT_FILTER.add_mime_type('image/jpeg')
     _FILE_INPUT_FILTER.add_mime_type('image/jp2')
     _FILE_INPUT_FILTER.add_mime_type('image/tiff')
     _FILE_INPUT_FILTER.add_mime_type('image/webp')
-    _FILE_INPUT_FILTER.add_mime_type('image/x‑portable‑anymap')
+    _FILE_INPUT_FILTER.add_mime_type('image/x-portable-anymap')
     _FILE_INPUT_FILTER.add_mime_type('image/vnd.radiance')
+
+    _ALL_FILES_FILTER = Gtk.FileFilter()
+    _ALL_FILES_FILTER.set_name('All files')
+    _ALL_FILES_FILTER.add_pattern('*')
+
 
     def _do_init(self) -> Gtk.Widget:
         self._widget = Gtk.Grid(row_spacing=10, column_spacing=10)
@@ -79,7 +96,7 @@ class LocalStorageView(View['LocalStoragePresenter', Gtk.Widget]):
         self._widget.attach(file_chooser_lbl, 0, 0, 1, 1)
 
         self._file_chooser_inp = FileChooserButton(
-            file_filter=self._FILE_INPUT_FILTER,
+            file_filter=(self._FILE_INPUT_FILTER, self._ALL_FILES_FILTER),
             select_multiple=True
         )
         self._file_chooser_inp.get_style_context().add_class('small-pad')

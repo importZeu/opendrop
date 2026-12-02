@@ -72,7 +72,8 @@ class ConanImageProcessingPresenter(Presenter[Gtk.Container]):
                     model=self.service.preview_plugin,
                     z_index=DrawPriority.BACKGROUND,
                 ),
-            ]
+            ],
+            rotation=self.service.rotation,
         ).create()
         self.image_processor_component.view_rep.show()
         self.host.add(self.image_processor_component.view_rep)

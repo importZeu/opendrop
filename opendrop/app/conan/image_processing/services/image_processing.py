@@ -36,6 +36,7 @@ from opendrop.utility.bindable import VariableBindable, AccessorBindable
 from opendrop.geometry import Rect2
 
 from opendrop.app.common.services.acquisition import ImageAcquisitionService
+from opendrop.app.common.image_processing.rotation import ImageRotationModel
 from opendrop.app.common.image_processing.plugins.define_line import DefineLinePluginModel
 from opendrop.app.common.image_processing.plugins.define_region import DefineRegionPluginModel
 from opendrop.app.conan.services.params import ConanParamsFactory
@@ -58,6 +59,8 @@ class ConanImageProcessingModel:
 
         self._image_acquisition = image_acquisition
         self._params_factory = params_factory
+
+        self.rotation = ImageRotationModel(image_acquisition=image_acquisition)
 
         self.bn_active_tool = VariableBindable(ToolID.BASELINE)
 

@@ -26,12 +26,13 @@
 # with this software.  If not, see <https://www.gnu.org/licenses/>.
 
 
-from typing import Sequence, Tuple, Optional
+from typing import Sequence, Tuple, Optional, MutableSequence
 
 import numpy as np
 
 from opendrop.utility.bindable import VariableBindable
 from opendrop.utility.bindable.typing import Bindable
+from opendrop.utility.rotation import adjust_image
 from .base import ImageAcquirer, InputImage
 
 
@@ -42,6 +43,103 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self.bn_images = VariableBindable(tuple())  # type: Bindable[Sequence[np.ndarray]]
 
         self.bn_frame_interval = VariableBindable(None)  # type: Bindable[Optional[int]]
+
+        # Images as decoded, before any adjustment is applied.
+        self._raw_images = []  # type: MutableSequence[np.ndarray]
+
+        # Adjustments that are baked into the pixels: applied to every image as
+        # it is loaded, so a new batch keeps the same correction.
+        self._baked_rotation = 0.0
+        self._baked_contrast = 1.0
+
+        # Adjustments not yet applied to the pixels (temporary, live).
+        self._rotation = 0.0
+        self._contrast = 1.0
+
+    # Rotation and contrast adjustments
+
+    def get_rotation(self) -> float:
+        """Return the total clockwise rotation of the images, in degrees."""
+        return self._baked_rotation + self._rotation
+
+    def set_rotation(self, degrees: float) -> None:
+        """Set the total clockwise rotation of the images, in degrees."""
+        live_rotation = float(degrees) - self._baked_rotation
+        if abs(live_rotation - self._rotation) < 1e-9:
+            return
+
+        self._rotation = live_rotation
+        self._update_images()
+
+    def rotate(self, quarters: int) -> None:
+        """Rotate the images clockwise by a number of quarter turns."""
+        self.set_rotation(self.get_rotation() + 90.0 * int(quarters))
+
+    def rotate_degrees(self, degrees: float) -> None:
+        """Rotate the images clockwise by an arbitrary number of degrees."""
+        self.set_rotation(self.get_rotation() + float(degrees))
+
+    def get_contrast(self) -> float:
+        """Return the total contrast multiplier (1.0 is unchanged)."""
+        return self._baked_contrast * self._contrast
+
+    def set_contrast(self, contrast: float) -> None:
+        live_contrast = float(contrast) / self._baked_contrast
+        if abs(live_contrast - self._contrast) < 1e-9:
+            return
+
+        self._contrast = live_contrast
+        self._update_images()
+
+    def apply_adjustments(self) -> None:
+        """Bake the current rotation and contrast into the pixels.
+
+        The visible image does not change, but the correction becomes part of
+        the image data: subsequent adjustments start from the corrected image
+        and newly loaded images receive the same correction.
+        """
+        self._baked_rotation += self._rotation
+        self._baked_contrast *= self._contrast
+
+        self._rotation = 0.0
+        self._contrast = 1.0
+
+        self._update_images()
+
+    def reset_adjustments(self) -> None:
+        """Undo adjustments that have not been applied yet."""
+        if abs(self._rotation) < 1e-9 and abs(self._contrast - 1.0) < 1e-9:
+            return
+
+        self._rotation = 0.0
+        self._contrast = 1.0
+        self._update_images()
+
+    def _set_raw_images(self, images: Sequence[np.ndarray]) -> None:
+        """Set the unadjusted images, then apply the current adjustments."""
+        self._raw_images = list(images)
+        self._update_images()
+
+    def _update_images(self) -> None:
+        rotation = self.get_rotation()
+        contrast = self.get_contrast()
+
+        if abs(rotation) < 1e-9 and abs(contrast - 1.0) < 1e-9:
+            images = list(self._raw_images)
+        else:
+            images = [
+                adjust_image(image, rotation=rotation, contrast=contrast)
+                for image in self._raw_images
+            ]
+
+        for image in images:
+            image.flags.writeable = False
+
+        self.bn_images.set(images)
+
+    def _get_source_path(self, index: int) -> Optional[str]:
+        """Return a human readable source for the image at ``index``, if known."""
+        return None
 
     def acquire_images(self) -> Sequence[InputImage]:
         images = self.bn_images.get()
@@ -64,7 +162,8 @@ class ImageSequenceAcquirer(ImageAcquirer):
         for i, img in enumerate(images):
             input_image = _BaseImageSequenceInputImage(
                 image=img,
-                timestamp=i * frame_interval
+                timestamp=i * frame_interval,
+                source_path=self._get_source_path(i),
             )
             input_image.is_replicated = self.IS_REPLICATED
             input_images.append(input_image)
@@ -81,9 +180,10 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
 
 class _BaseImageSequenceInputImage(InputImage):
-    def __init__(self, image: np.ndarray, timestamp: float) -> None:
+    def __init__(self, image: np.ndarray, timestamp: float, source_path: Optional[str] = None) -> None:
         self._image = image
         self._timestamp = timestamp
+        self.source_path = source_path
 
     async def read(self) -> Tuple[np.ndarray, float]:
         return self._image, self._timestamp

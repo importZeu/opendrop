@@ -26,9 +26,11 @@
 # with this software.  If not, see <https://www.gnu.org/licenses/>.
 
 
+import math
+import os
 from typing import Optional, Sequence, Iterable
 
-from gi.repository import GObject, Gtk
+from gi.repository import GObject, Gtk, Gdk, GLib
 
 from opendrop.app.ift.services.analysis import PendantAnalysisJob
 from opendrop.appfw import Presenter, component, install
@@ -40,6 +42,106 @@ from opendrop.appfw import Presenter, component, install
 class IFTReportOverviewPresenter(Presenter[Gtk.Paned]):
     _analyses = ()
     _selection = None
+
+    _copy_reset_timer = None
+
+    def after_view_init(self) -> None:
+        self._add_copy_button()
+
+    def _add_copy_button(self) -> None:
+        """Wrap the results table in a box with a 'copy to spreadsheet' button.
+
+        Built in code (rather than in the UI template) so the button can be
+        added without touching the compiled GResource UI bundle.
+        """
+        master = self.host.get_child1()
+        if master is None:
+            return
+
+        self.host.remove(master)
+
+        container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, margin=4)
+
+        self._copy_button = Gtk.Button(label='Copy values')
+        self._copy_button.set_tooltip_text(
+            'Copy the results table to the clipboard as tab-separated values, '
+            'ready to paste into a spreadsheet (Excel, LibreOffice Calc, Google Sheets).'
+        )
+        self._copy_button.connect('clicked', self._hdl_copy_button_clicked)
+        header.pack_end(self._copy_button, False, False, 0)
+
+        container.pack_start(header, False, False, 0)
+        container.pack_start(master, True, True, 0)
+        container.show_all()
+
+        self.host.pack1(container, resize=False, shrink=False)
+
+    def _hdl_copy_button_clicked(self, *_) -> None:
+        clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        clipboard.set_text(self._build_table_text(), -1)
+        clipboard.store()
+
+        self._copy_button.set_label('Copied')
+
+        if self._copy_reset_timer is not None:
+            GLib.source_remove(self._copy_reset_timer)
+
+        self._copy_reset_timer = GLib.timeout_add(1500, self._reset_copy_button)
+
+    def _reset_copy_button(self) -> bool:
+        self._copy_reset_timer = None
+        self._copy_button.set_label('Copy values')
+        return GLib.SOURCE_REMOVE
+
+    def _build_table_text(self) -> str:
+        """Return the results as tab-separated values, one row per image."""
+        analyses = list(self._analyses)
+
+        has_source_paths = any(getattr(a, 'source_path', None) for a in analyses)
+
+        header = []
+        if has_source_paths:
+            header.append('Image')
+
+        header.extend((
+            'Time [s]',
+            'IFT [mN/m]',
+            'Volume [mm^3]',
+            'Surface area [mm^2]',
+            'Bond number',
+            'Worthington number',
+        ))
+
+        lines = ['\t'.join(header)]
+
+        for analysis in analyses:
+            row = []
+
+            if has_source_paths:
+                source_path = getattr(analysis, 'source_path', None)
+                row.append('' if source_path is None else os.path.basename(source_path))
+
+            row.extend((
+                self._format(analysis.bn_image_timestamp.get(), '.1f'),
+                self._format(1e3 * analysis.bn_interfacial_tension.get(), '.4g'),
+                self._format(1e9 * analysis.bn_volume.get(), '.4g'),
+                self._format(1e6 * analysis.bn_surface_area.get(), '.4g'),
+                self._format(analysis.bn_bond_number.get(), '.4g'),
+                self._format(analysis.bn_worthington.get(), '.4g'),
+            ))
+
+            lines.append('\t'.join(row))
+
+        return '\n'.join(lines) + '\n'
+
+    @staticmethod
+    def _format(value: float, spec: str) -> str:
+        if value is None or math.isnan(value):
+            return ''
+
+        return format(value, spec)
 
     @install
     @GObject.Property

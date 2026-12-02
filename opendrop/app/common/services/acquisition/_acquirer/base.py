@@ -50,6 +50,9 @@ class InputImage(ABC):
     est_ready = math.nan
     is_replicated = False
 
+    #: Path or description of where this image came from, if known.
+    source_path = None  # type: Optional[str]
+
     @abstractmethod
     async def read(self) -> Tuple[np.ndarray, float]:
         """Return the image and timestamp."""
