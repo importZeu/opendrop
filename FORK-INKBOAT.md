@@ -22,6 +22,7 @@ Na página **Preparation**, abaixo da barra de ferramentas:
 | `Contrast −` / `+` | muda o contraste em passos de 0,10× (a leitura de borda usa os pixels) |
 | `Zoom +` | amplia em 1,5× em torno da região da gota (ou do centro), **permanente**: recorta e reescala os pixels; o pixel scale é multiplicado pelo mesmo fator |
 | **roda do mouse** sobre a imagem | zoom só de visualização (instantâneo, não mexe nos pixels); `Reset view` volta ao enquadramento |
+| **segurar `Space` + arrastar** | move (pan) a imagem ampliada, sem desenhar nada; o cursor vira mãozinha |
 | **`Ruler`** | liga a cruz de referência: clique na imagem para pôr o centro, segure e arraste para esticar os braços; o comprimento aparece em px |
 | **`Shift` + clique** (ou `Ctrl`) | adiciona **outra** régua, com cor própria; clique simples reposiciona a última, `Clear` apaga todas |
 | etiqueta no canto da imagem | nome do arquivo em tratamento (`12/47 — water_in_air012.jpg`) |

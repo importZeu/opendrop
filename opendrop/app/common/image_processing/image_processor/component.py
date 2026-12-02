@@ -94,10 +94,17 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
             | Gdk.EventMask.ENTER_NOTIFY_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
             | Gdk.EventMask.KEY_PRESS_MASK
+            | Gdk.EventMask.KEY_RELEASE_MASK
             | Gdk.EventMask.SCROLL_MASK
         )
 
         self._canvas.connect('scroll-event', self._hdl_canvas_scroll)
+        self._canvas.connect('key-press-event', self._hdl_canvas_key_press)
+        self._canvas.connect('key-release-event', self._hdl_canvas_key_release)
+        self._canvas.connect('motion-notify-event', self._hdl_canvas_pan_motion)
+
+        self._space_held = False
+        self._pan_origin = None
 
         self._canvas.show()
 
@@ -265,7 +272,73 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
 
     def _hdl_canvas_button_state(self, widget, event) -> bool:
         self._button_state = event.state
+
+        if self._space_held and event.type == Gdk.EventType.BUTTON_PRESS:
+            # Space held: the drag pans the view instead of drawing.
+            self._pan_origin = (event.x, event.y)
+            self._set_canvas_cursor('grabbing')
+            return True
+
+        if event.type == Gdk.EventType.BUTTON_RELEASE and self._pan_origin is not None:
+            self._pan_origin = None
+            self._set_canvas_cursor('grab' if self._space_held else None)
+            return True
+
         return False  # let the canvas emit cursor-down/up as usual
+
+    def _hdl_canvas_key_press(self, widget, event) -> bool:
+        if event.keyval == Gdk.KEY_space:
+            if not self._space_held:
+                self._space_held = True
+                self._set_canvas_cursor('grab')
+            return True
+
+        return False
+
+    def _hdl_canvas_key_release(self, widget, event) -> bool:
+        if event.keyval == Gdk.KEY_space:
+            self._space_held = False
+            self._pan_origin = None
+            self._set_canvas_cursor()
+            return True
+
+        return False
+
+    def _hdl_canvas_pan_motion(self, widget, event) -> bool:
+        if self._pan_origin is None:
+            return False
+
+        last_x, last_y = self._pan_origin
+        self._pan_by(event.x - last_x, event.y - last_y)
+        self._pan_origin = (event.x, event.y)
+
+        return True  # consume, so tools do not see the drag
+
+    def _pan_by(self, dx: float, dy: float) -> None:
+        horizontal = self._canvas.props.hadjustment
+        vertical = self._canvas.props.vadjustment
+
+        if horizontal is not None:
+            horizontal.set_value(horizontal.get_value() - dx)
+        if vertical is not None:
+            vertical.set_value(vertical.get_value() - dy)
+
+    def _set_canvas_cursor(self, name=None) -> None:
+        window = self._canvas.get_window()
+        if window is None:
+            return
+
+        if name is None:
+            window.set_cursor(None)
+            return
+
+        display = window.get_display()
+        try:
+            cursor = Gdk.Cursor.new_from_name(display, name)
+        except TypeError:
+            return
+
+        window.set_cursor(cursor)
 
     def _hdl_ruler_toggled(self, button: Gtk.ToggleButton) -> None:
         if button.get_active():
