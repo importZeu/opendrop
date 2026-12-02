@@ -87,11 +87,21 @@ class ImageSequenceAcquirerController(AcquirerController):
     def _update_image_registry(self) -> None:
         acquirer_images = list(self._acquirer.bn_images.get())
 
-        for image_reg in tuple(self._get_unassociated_registered_images(acquirer_images)):
-            self._image_registry.remove(image_reg)
-            self._on_image_deregistered(image_reg.image_id)
+        # Fast path: the acquirer handed back the very same arrays, so there is
+        # nothing to do (this used to cost O(n^2) array comparisons).
+        if (len(acquirer_images) == len(self._image_registry)
+                and all(reg.image is image for reg, image in zip(self._image_registry, acquirer_images))):
+            self.bn_num_images.poke()
+            return
 
-        for image in self._filter_unregistered_images(acquirer_images):
+        # Any real change re-renders the whole sequence (rotation, contrast or
+        # zoom touches every pixel), so rebuild the registry outright rather
+        # than searching for which arrays happen to still match.
+        for image_reg in list(self._image_registry):
+            self._on_image_deregistered(image_reg.image_id)
+        self._image_registry = []
+
+        for image in acquirer_images:
             new_image_reg = self._ImageRegistration(
                 image_id=id(image),
                 image=image,

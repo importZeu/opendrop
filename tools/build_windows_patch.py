@@ -18,6 +18,7 @@ MODULES = [
     'opendrop/widgets/file_chooser_button.py',
     'opendrop/app/common/image_processing/rotation.py',
     'opendrop/app/common/image_processing/image_processor/component.py',
+    'opendrop/app/common/image_processing/plugins/preview/model.py',
     'opendrop/app/ift/image_processing/image_processing.py',
     'opendrop/app/ift/image_processing/services/image_processing.py',
     'opendrop/app/conan/image_processing/image_processing.py',

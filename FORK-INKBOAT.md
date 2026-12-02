@@ -16,10 +16,13 @@ Na página **Preparation**, abaixo da barra de ferramentas:
 | Controle | Efeito |
 |---|---|
 | `↺ 90°` / `↻ 90°` | gira o lote inteiro em quartos de volta (sem reamostragem, sem perda) |
-| `− 1°` / `+ 1°`, `− 0.1°` / `+ 0.1°` | ajuste fino, para acertar a vertical da gota |
+| **slider `Angle`** | rotação contínua de −180° a +180°, passo 0,1° — a imagem acompanha o arrasto (render coalescido, ~15 fps) |
+| `− 1°` / `+ 1°`, `− 0.1°` / `+ 0.1°` | ajuste fino por clique, mantido para quem quer precisão pontual |
 | `Reset` | desfaz o que **ainda não foi aplicado** |
 | `Contrast −` / `+` | muda o contraste em passos de 0,10× (a leitura de borda usa os pixels) |
 | `Zoom +` | amplia em 1,5× em torno da região da gota (ou do centro), **permanente**: recorta e reescala os pixels; o pixel scale é multiplicado pelo mesmo fator |
+| **roda do mouse** sobre a imagem | zoom só de visualização (instantâneo, não mexe nos pixels); `Reset view` volta ao enquadramento |
+| **`Ruler`** | liga a cruz de referência: clique na imagem para pôr o centro, segure e arraste para esticar os braços; o comprimento aparece em px |
 | **Apply as new image** | grava a rotação/contraste **nos pixels**: passa a ser a “nova imagem”, e imagens carregadas depois recebem a mesma correção |
 
 Os controles só ficam ativos depois que imagens são carregadas (antes disso aparecem desabilitados).

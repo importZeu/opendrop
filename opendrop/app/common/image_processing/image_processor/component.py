@@ -28,13 +28,15 @@
 
 from collections import OrderedDict
 from typing import Any, Iterable, Callable, Optional
+import math
 
 from gi.repository import Gtk, Gdk
 
 from opendrop.mvp import View, Presenter, ComponentSymbol
 from opendrop.mvp.typing import ComponentFactory
 from opendrop.utility.bindable.typing import Bindable
-from opendrop.widgets.canvas import Canvas, CanvasAlign
+from opendrop.geometry import Line2
+from opendrop.widgets.canvas import Canvas, CanvasAlign, LineArtist
 from opendrop.app.common.image_processing.rotation import RotationBar
 from .tool_panel.component import tool_panel_cs, ToolItemRef
 
@@ -55,7 +57,10 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
             | Gdk.EventMask.ENTER_NOTIFY_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
             | Gdk.EventMask.KEY_PRESS_MASK
+            | Gdk.EventMask.SCROLL_MASK
         )
+
+        self._canvas.connect('scroll-event', self._hdl_canvas_scroll)
 
         self._canvas.show()
         self._widget.attach(self._canvas, 0, 0, 2, 1)
@@ -95,9 +100,131 @@ class ImageProcessorView(View['ImageProcessorPresenter', Gtk.Widget]):
             self._rotation_bar = RotationBar(rotation, margin=5, halign=Gtk.Align.START, hexpand=True)
             self._widget.attach(self._rotation_bar, 0, 2, 2, 1)
 
+            self._add_ruler_controls()
+
         self._widget.show()
 
         return self._widget
+
+    def _hdl_canvas_scroll(self, canvas, event) -> bool:
+        """Mouse wheel over the image zooms the view (no pixel changes)."""
+        if event.direction == Gdk.ScrollDirection.SMOOTH:
+            ok, _dx, dy = event.get_scroll_deltas()
+            if not ok:
+                return False
+        elif event.direction == Gdk.ScrollDirection.UP:
+            dy = -1.0
+        elif event.direction == Gdk.ScrollDirection.DOWN:
+            dy = 1.0
+        else:
+            return False
+
+        factor = 1.15 ** (-dy)
+        canvas.zoom(canvas.get_scale() * factor, event.x, event.y)
+
+        return True
+
+    def _add_ruler_controls(self) -> None:
+        """Crosshair ruler: click a point, then hold and drag to stretch it."""
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+        self._ruler_toggle = Gtk.ToggleButton(label='Ruler')
+        self._ruler_toggle.set_tooltip_text(
+            'Click a point on the image to place a crosshair, then hold and drag to stretch its '
+            'arms. Use it as a straight edge / reference over the drop.'
+        )
+        self._ruler_toggle.connect('toggled', self._hdl_ruler_toggled)
+        row.pack_start(self._ruler_toggle, False, False, 0)
+
+        self._ruler_status = Gtk.Label(xalign=0, label='')
+        row.pack_start(self._ruler_status, False, False, 4)
+
+        reset_zoom = Gtk.Button(label='Reset view', relief=Gtk.ReliefStyle.NORMAL)
+        reset_zoom.set_tooltip_text('Fit the image back into the window.')
+        reset_zoom.connect('clicked', lambda *_: self._canvas.zoom(1.0))
+        row.pack_start(reset_zoom, False, False, 10)
+
+        self._rotation_bar.pack_start(row, False, False, 0)
+        row.show_all()
+
+        self._ruler_center = None
+        self._ruler_radius = 0.0
+        self._ruler_dragging = False
+
+        self._ruler_h = LineArtist(stroke_color=(1.0, 0.25, 0.25), stroke_width=1, scale_strokes=False)
+        self._ruler_v = LineArtist(stroke_color=(1.0, 0.25, 0.25), stroke_width=1, scale_strokes=False)
+        self._canvas.add_artist(self._ruler_h, z_index=5)
+        self._canvas.add_artist(self._ruler_v, z_index=5)
+
+        self._canvas.connect('cursor-down', lambda _c, pos: self._hdl_ruler_cursor_down(pos))
+        self._canvas.connect('cursor-motion', lambda _c, pos: self._hdl_ruler_cursor_motion(pos))
+        self._canvas.connect('cursor-up', lambda _c, pos: self._hdl_ruler_cursor_up(pos))
+
+        self.presenter.bn_active_tool.on_changed.connect(self._hdl_active_tool_changed)
+
+    def _hdl_ruler_toggled(self, button: Gtk.ToggleButton) -> None:
+        if button.get_active():
+            # A drawing tool and the ruler would both react to the same drag.
+            self.presenter.activate_tool(None)
+            self._ruler_center = None
+            self._ruler_radius = 0.0
+            self._draw_ruler()
+            self._update_ruler_status()
+        else:
+            self._ruler_dragging = False
+
+    def _hdl_active_tool_changed(self) -> None:
+        if self.presenter.bn_active_tool.get() is not None and self._ruler_toggle.get_active():
+            self._ruler_toggle.set_active(False)
+
+    def _hdl_ruler_cursor_down(self, pos) -> None:
+        if not self._ruler_toggle.get_active():
+            return
+
+        self._ruler_center = (float(pos[0]), float(pos[1]))
+        self._ruler_radius = 0.0
+        self._ruler_dragging = True
+
+        self._draw_ruler()
+        self._update_ruler_status()
+
+    def _hdl_ruler_cursor_motion(self, pos) -> None:
+        if not self._ruler_dragging or self._ruler_center is None:
+            return
+
+        dx = float(pos[0]) - self._ruler_center[0]
+        dy = float(pos[1]) - self._ruler_center[1]
+
+        self._ruler_radius = math.hypot(dx, dy)
+
+        self._draw_ruler()
+        self._update_ruler_status()
+
+    def _hdl_ruler_cursor_up(self, pos) -> None:
+        self._ruler_dragging = False
+
+    def _draw_ruler(self) -> None:
+        center = self._ruler_center
+        radius = self._ruler_radius
+
+        if center is None or radius < 1.0:
+            self._ruler_h.props.line = None
+            self._ruler_v.props.line = None
+            return
+
+        cx, cy = center
+
+        self._ruler_h.props.line = Line2((cx - radius, cy), (cx + radius, cy))
+        self._ruler_v.props.line = Line2((cx, cy - radius), (cx, cy + radius))
+
+    def _update_ruler_status(self) -> None:
+        if self._ruler_center is None:
+            self._ruler_status.set_text('')
+        elif self._ruler_radius < 1.0:
+            self._ruler_status.set_text('hold and drag to stretch')
+        else:
+            self._ruler_status.set_text('arm {:.0f} px ({:.0f} px across)'.format(
+                self._ruler_radius, 2 * self._ruler_radius))
 
     def _get_tool_item(self, tool_id: Any) -> ToolItemRef:
         return self._tool_item_refs[tool_id]

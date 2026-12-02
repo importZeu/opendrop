@@ -32,11 +32,15 @@ Adjustments are applied to the pixels of the loaded image sequence, so the whole
 analysis (preview, feature extraction, fits) sees the adjusted image. "Apply as
 new image" bakes the correction into the image data; zoom is always a permanent
 change (it replaces the pixels by a magnified crop).
+
+Rotating re-renders every image in the sequence, which is expensive, so a drag
+of the rotation slider is coalesced: intermediate positions are dropped and only
+the latest angle is rendered, roughly 15 times per second.
 """
 
 from typing import Callable, Optional, Tuple
 
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from opendrop.app.common.services.acquisition import ImageAcquisitionService, ImageSequenceAcquirer
 from opendrop.utility.bindable import AccessorBindable
@@ -48,6 +52,9 @@ CONTRAST_MAX = 4.0
 
 ZOOM_STEP = 1.5
 ZOOM_MAX = 12.0
+
+ROTATION_SLIDER_RANGE = 180.0
+ROTATION_RENDER_INTERVAL_MS = 60
 
 
 class ImageRotationModel:
@@ -80,6 +87,9 @@ class ImageRotationModel:
 
         self._zoom = 1.0
         self._images_connection = None
+
+        self._pending_rotation = None  # type: Optional[float]
+        self._rotation_timer = None
 
         self.__event_connections = (
             image_acquisition.bn_acquirer.on_changed.connect(self._hdl_acquirer_changed),
@@ -138,6 +148,37 @@ class ImageRotationModel:
 
     def rotate_degrees(self, degrees: float) -> None:
         """Rotate the loaded images clockwise by ``degrees`` degrees."""
+        self.rotate_to(self._get_rotation() + float(degrees))
+
+    def rotate_to(self, degrees: float) -> None:
+        """Set the absolute clockwise rotation, coalescing rapid changes.
+
+        Dragging the slider fires many value changes; re-rendering the whole
+        image sequence for each one is what made the app feel stuck, so the
+        render is deferred and only the most recent angle is applied.
+        """
+        self._pending_rotation = float(degrees)
+
+        if self._rotation_timer is None:
+            self._rotation_timer = GLib.timeout_add(
+                ROTATION_RENDER_INTERVAL_MS,
+                self._render_pending_rotation,
+            )
+
+    def _render_pending_rotation(self) -> bool:
+        self._rotation_timer = None
+
+        degrees = self._pending_rotation
+        self._pending_rotation = None
+
+        if degrees is None:
+            return GLib.SOURCE_REMOVE
+
+        self._apply_rotation(degrees)
+
+        return GLib.SOURCE_REMOVE
+
+    def _apply_rotation(self, degrees: float) -> None:
         acquirer = self._get_acquirer()
         if acquirer is None:
             return
@@ -146,12 +187,17 @@ class ImageRotationModel:
         if len(images) == 0:
             return
 
+        previous = acquirer.get_rotation()
+        delta = float(degrees) - previous
+        if abs(delta) < 1e-9:
+            return
+
         height, width = images[0].shape[:2]
 
-        acquirer.rotate_degrees(degrees)
+        acquirer.set_rotation(degrees)
 
         if self._on_rotate is not None:
-            self._on_rotate(degrees, height, width)
+            self._on_rotate(delta, height, width)
 
         self.poke()
 
@@ -199,6 +245,7 @@ class ImageRotationModel:
         if acquirer is None:
             return
 
+        self._pending_rotation = None
         acquirer.reset_adjustments()
         self.poke()
 
@@ -208,6 +255,7 @@ class ImageRotationModel:
         if acquirer is None:
             return
 
+        self._pending_rotation = None
         acquirer.apply_adjustments()
         self.poke()
 
@@ -235,13 +283,17 @@ class RotationBar(Gtk.Box):
     """Strip of controls that rotate, magnify and change the contrast of the
     loaded images."""
 
+    SLIDER_ADJUSTMENT_LOWER = -ROTATION_SLIDER_RANGE
+    SLIDER_ADJUSTMENT_UPPER = ROTATION_SLIDER_RANGE
+
     def __init__(self, model: ImageRotationModel, **kwargs) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2, **kwargs)
 
         self._model = model
         self._buttons = []
+        self._updating = False
 
-        # Rotation row
+        # Rotation buttons row
         rotate_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         rotate_row.pack_start(Gtk.Label(label='Rotate:', xalign=0), False, False, 0)
         rotate_row.pack_start(self._make_button('Rotate 90° anticlockwise', '\u21ba 90°',
@@ -265,6 +317,26 @@ class RotationBar(Gtk.Box):
 
         self.pack_start(rotate_row, False, False, 0)
 
+        # Rotation slider row
+        slider_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        slider_row.pack_start(Gtk.Label(label='Angle:', xalign=0), False, False, 0)
+
+        self._slider = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL,
+            self.SLIDER_ADJUSTMENT_LOWER,
+            self.SLIDER_ADJUSTMENT_UPPER,
+            0.1,
+        )
+        self._slider.set_draw_value(False)
+        self._slider.set_hexpand(True)
+        self._slider.set_tooltip_text(
+            'Drag to rotate continuously (0.1° steps). The rendered image follows the slider.'
+        )
+        self._slider.connect('value-changed', self._hdl_slider_changed)
+        slider_row.pack_start(self._slider, True, True, 0)
+
+        self.pack_start(slider_row, False, False, 0)
+
         # Contrast and zoom row
         adjust_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         adjust_row.pack_start(Gtk.Label(label='Contrast:', xalign=0), False, False, 0)
@@ -279,7 +351,8 @@ class RotationBar(Gtk.Box):
         adjust_row.pack_start(Gtk.Label(label='Zoom:', xalign=0), False, False, 10)
         adjust_row.pack_start(self._make_button(
             'Magnify about the drop region (or the image centre). Zoom is permanent: '
-            'the pixel scale is multiplied by the same factor.',
+            'the pixel scale is multiplied by the same factor. Mouse wheel over the image '
+            'zooms the view without changing the data.',
             'Zoom +', lambda: model.zoom_in()), False, False, 0)
 
         self._zoom_status = Gtk.Label(xalign=0, label='1.00\u00d7')
@@ -312,14 +385,33 @@ class RotationBar(Gtk.Box):
 
         return button
 
+    def _hdl_slider_changed(self, slider: Gtk.Range) -> None:
+        if self._updating:
+            return
+
+        self._model.rotate_to(slider.get_value())
+
     def _update(self) -> None:
         sensitive = self._model.bn_sensitive.get()
-        for button in self._buttons:
-            button.set_sensitive(sensitive)
 
-        self._rotation_status.set_text('{:.1f}°'.format(self._model.bn_rotation.get()))
-        self._contrast_status.set_text('{:.2f}\u00d7'.format(self._model.bn_contrast.get()))
-        self._zoom_status.set_text('{:.2f}\u00d7'.format(self._model.bn_zoom.get()))
+        self._updating = True
+        try:
+            for button in self._buttons:
+                button.set_sensitive(sensitive)
+
+            rotation = self._model.bn_rotation.get()
+            self._rotation_status.set_text('{:.1f}°'.format(rotation))
+
+            # Keep the slider in step with button/slider rotations without
+            # re-triggering the model.
+            if abs(self._slider.get_value() - rotation) > 0.05:
+                self._slider.set_value(clamp(rotation, self.SLIDER_ADJUSTMENT_LOWER,
+                                             self.SLIDER_ADJUSTMENT_UPPER))
+
+            self._contrast_status.set_text('{:.2f}\u00d7'.format(self._model.bn_contrast.get()))
+            self._zoom_status.set_text('{:.2f}\u00d7'.format(self._model.bn_zoom.get()))
+        finally:
+            self._updating = False
 
     def disconnect(self) -> None:
         for conn in self._event_connections:
