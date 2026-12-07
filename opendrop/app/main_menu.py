@@ -13,7 +13,7 @@ class MainMenuPresenter(Presenter):
     FORK_DATE = '07.12.26'
     #: Short commit this build was compiled from — the label that tells one
     #: hand-built .exe from another when two of them sit on the same machine.
-    FORK_BUILD = '0cbfa5e'
+    FORK_BUILD = 'b08dee5'
     FORK_URL = 'https://github.com/importZeu/opendrop'
 
     @GObject.Property(type=str)
