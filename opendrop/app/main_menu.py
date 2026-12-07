@@ -8,14 +8,20 @@ from opendrop.appfw import Presenter, component, install
 )
 class MainMenuPresenter(Presenter):
     FORK_NAME = 'OpenDrop InkBoat'
-    FORK_VERSION = '3.7.0-inkboat (07-12)'
+    FORK_VERSION = '3.7.0'
+    #: Date of this build, written dd.mm.yy.
+    FORK_DATE = '07.12.26'
+    #: Short commit this build was compiled from — the label that tells one
+    #: hand-built .exe from another when two of them sit on the same machine.
+    FORK_BUILD = '0cbfa5e'
     FORK_URL = 'https://github.com/importZeu/opendrop'
 
     @GObject.Property(type=str)
     def version_text(self) -> str:
         from opendrop import __version__ as version
         base = '  ·  base {}'.format(version) if version else ''
-        return '{}{}'.format(self.FORK_VERSION, base)
+        return 'versão {}  ·  {}  ·  build {}{}'.format(
+            self.FORK_VERSION, self.FORK_DATE, self.FORK_BUILD, base)
 
     def _banner_path(self) -> str:
         """Draw the fork's banner once and return its path ('' on failure)."""
@@ -27,7 +33,8 @@ class MainMenuPresenter(Presenter):
 
             path = os.path.join(
                 os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'),
-                'opendrop-banner.png',
+                'opendrop-banner-{}-{}-{}.png'.format(
+                    self.FORK_VERSION, self.FORK_DATE.replace('.', ''), self.FORK_BUILD),
             )
 
             width, height = 820, 232
@@ -56,12 +63,15 @@ class MainMenuPresenter(Presenter):
             cv2.circle(image, (body[0] - 14, body[1] - 14), 9, (255, 255, 255), -1, lineType=cv2.LINE_AA)
             cv2.circle(image, (body[0] + 16, body[1] + 12), 5, (235, 235, 235), -1, lineType=cv2.LINE_AA)
 
-            cv2.putText(image, 'OpenDrop InkBoat', (222, 105),
+            cv2.putText(image, 'OpenDrop InkBoat', (222, 92),
                         cv2.FONT_HERSHEY_DUPLEX, 1.45, (255, 255, 255), 2, cv2.LINE_AA)
             cv2.putText(image, 'fork of OpenDrop  -  tensiometria de gota pendente',
-                        (224, 148), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (200, 200, 205), 1, cv2.LINE_AA)
-            cv2.putText(image, 'github.com/importZeu/opendrop  -  ' + self.FORK_VERSION,
-                        (224, 182), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (150, 200, 255), 1, cv2.LINE_AA)
+                        (224, 132), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (200, 200, 205), 1, cv2.LINE_AA)
+            cv2.putText(image, 'versao {}   -   {}   -   build {}'.format(
+                            self.FORK_VERSION, self.FORK_DATE, self.FORK_BUILD),
+                        (224, 172), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (230, 230, 235), 1, cv2.LINE_AA)
+            cv2.putText(image, 'github.com/importZeu/opendrop',
+                        (224, 206), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (150, 200, 255), 1, cv2.LINE_AA)
 
             cv2.imwrite(path, image)
             return path
@@ -77,7 +87,8 @@ class MainMenuPresenter(Presenter):
         from opendrop.utility.diagnostics import log_exception
 
         try:
-            self.host.set_title('{}  —  {}'.format(self.FORK_NAME, self.FORK_VERSION))
+            self.host.set_title('{}  —  versão {}  ·  {}  ·  build {}'.format(
+                self.FORK_NAME, self.FORK_VERSION, self.FORK_DATE, self.FORK_BUILD))
 
             banner = self._banner_path()
             if banner:
@@ -95,6 +106,12 @@ class MainMenuPresenter(Presenter):
             heading = Gtk.Label(use_markup=True, label='<b>{}</b>'.format(self.FORK_NAME))
             heading.set_margin_top(6)
             content.pack_start(heading, False, False, 0)
+
+            build_label = Gtk.Label(
+                label='versão {}   ·   {}   ·   build {}'.format(
+                    self.FORK_VERSION, self.FORK_DATE, self.FORK_BUILD),
+            )
+            content.pack_start(build_label, False, False, 0)
 
             link = Gtk.LinkButton(uri=self.FORK_URL, label='github.com/importZeu/opendrop')
             link.set_tooltip_text('Abrir o fork no navegador')
