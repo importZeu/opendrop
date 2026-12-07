@@ -10,7 +10,10 @@ import traceback
 from datetime import datetime
 
 
-LOG_PATH = os.path.join(tempfile.gettempdir(), 'opendrop-error.log')
+LOG_PATH = os.path.join(
+    os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'),
+    'opendrop-error.log',
+)
 
 
 def log(message: str) -> None:

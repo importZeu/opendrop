@@ -60,6 +60,9 @@ def main(*argv) -> int:
 
     _install_error_log()
 
+    from opendrop.utility.diagnostics import log
+    log('--- opendrop iniciado (build inkboat) ---')
+
     injector = Injector()
     app = injector.create_object(OpendropApplication)
     return app.run(argv)
