@@ -43,6 +43,7 @@ from opendrop.app.ift.services.features import (
     PendantFeatures,
     PendantFeaturesService,
 )
+from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.utility.bindable import VariableBindable, AccessorBindable
 from opendrop.utility.bindable.typing import Bindable
 
@@ -52,10 +53,12 @@ class IFTPreviewPluginModel:
             self, *,
             image_acquisition: ImageAcquisitionService,
             features_params_factory: PendantFeaturesParamsFactory,
+            physical_params_factory: 'PendantPhysicalParamsFactory',
             features_service: PendantFeaturesService,
     ) -> None:
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
         self._features_service = features_service
 
         self._watchers = 0
@@ -139,6 +142,10 @@ class IFTPreviewPluginModel:
             return
 
         self._features_params_factory.set_current_index(index)
+
+        physical_params_factory = getattr(self, '_physical_params_factory', None)
+        if physical_params_factory is not None:
+            physical_params_factory.set_current_index(index)
 
     def _show_features(self, features: Optional[PendantFeatures]) -> None:
         if features is None:

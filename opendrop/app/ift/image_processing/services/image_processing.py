@@ -99,6 +99,7 @@ class IFTImageProcessingModel:
         self.preview_plugin = IFTPreviewPluginModel(
             image_acquisition=image_acquisition,
             features_params_factory=features_params_factory,
+            physical_params_factory=physical_params_factory,
             features_service=features_service,
         )
 

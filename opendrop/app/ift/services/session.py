@@ -118,6 +118,7 @@ class IFTSession(GObject.Object):
             'images': [],
             'features': self._features_params_factory.export_state(),
             'physical': {},
+            'physical_per_image': self._physical_params_factory.export_state(),
             'adjustments': {},
             'current_index': 0,
         }
@@ -198,6 +199,11 @@ class IFTSession(GObject.Object):
         except Exception:
             log_exception('sessão: falha ao restaurar as caixas')
 
+        try:
+            self._physical_params_factory.import_state(state.get('physical_per_image') or {})
+        except Exception:
+            log_exception('sessão: falha ao restaurar a escala por imagem')
+
     def start_analyses(self) -> None:
         from opendrop.utility.diagnostics import log
 
@@ -225,7 +231,11 @@ class IFTSession(GObject.Object):
                 continue
 
             analyses.append(
-                self._analysis_service.analyse(image, features_params=features_params)
+                self._analysis_service.analyse(
+                    image,
+                    features_params=features_params,
+                    physical_params=self._physical_params_factory.params_for_index(index),
+                )
             )
 
         log('start_analyses: {} análise(s), {} imagem(ns) sem regiões'.format(len(analyses), skipped))

@@ -59,6 +59,78 @@ class PendantPhysicalParamsFactory(GObject.GObject):
     _pixel_scale: float = math.nan
     _gravity: float = GRAVITY
 
+    def __init__(self) -> None:
+        super().__init__()
+
+        # The pixel scale belongs to the image it was calibrated on: a zoom, a
+        # different framing or a different camera distance changes it, and using
+        # one value for the whole batch scaled every volume and IFT wrongly.
+        self._pixel_scale_by_index = {}  # type: dict
+        self._current_index = 0
+
+    def set_current_index(self, index: int) -> None:
+        """Show the pixel scale of the image being displayed."""
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return
+
+        if index < 0 or index == self._current_index:
+            return
+
+        self._pixel_scale_by_index[self._current_index] = self._pixel_scale
+        self._current_index = index
+
+        pixel_scale = self._pixel_scale_by_index.get(index, math.nan)
+        if pixel_scale != self._pixel_scale:
+            # Assign through the property so the form's binding is notified.
+            self.pixel_scale = pixel_scale
+
+    def params_for_index(self, index: int) -> 'PendantPhysicalParams':
+        """Physical parameters to use when analysing one specific image."""
+        self._pixel_scale_by_index[self._current_index] = self._pixel_scale
+
+        try:
+            pixel_scale = self._pixel_scale_by_index.get(int(index), math.nan)
+        except (TypeError, ValueError):
+            pixel_scale = math.nan
+
+        return PendantPhysicalParams(
+            drop_density=self._drop_density,
+            continuous_density=self._continuous_density,
+            needle_diameter=self._needle_diameter,
+            pixel_scale=pixel_scale,
+            gravity=self._gravity,
+        )
+
+    def export_state(self) -> dict:
+        """Per-image pixel scale, in a form that can be written to JSON."""
+        self._pixel_scale_by_index[self._current_index] = self._pixel_scale
+
+        scales = {}
+        for index, scale in self._pixel_scale_by_index.items():
+            if isinstance(scale, (int, float)) and math.isfinite(float(scale)):
+                scales[str(index)] = float(scale)
+
+        return {
+            'pixel_scale_by_index': scales,
+            'current_index': int(self._current_index),
+        }
+
+    def import_state(self, state: dict) -> None:
+        scales = {}
+
+        for key, value in (state.get('pixel_scale_by_index') or {}).items():
+            try:
+                scales[int(key)] = float(value)
+            except (TypeError, ValueError):
+                continue
+
+        self._pixel_scale_by_index = scales
+        self._current_index = int(state.get('current_index') or 0)
+        self._pixel_scale = math.nan
+        self.pixel_scale = scales.get(self._current_index, math.nan)
+
     def create(self) -> PendantPhysicalParams:
         return PendantPhysicalParams(
             drop_density=self._drop_density,
@@ -106,6 +178,7 @@ class PendantPhysicalParamsFactory(GObject.GObject):
     @pixel_scale.setter
     def pixel_scale(self, pixel_scale: float) -> None:
         self._pixel_scale = pixel_scale
+        self._pixel_scale_by_index[self._current_index] = pixel_scale
         self.changed.emit()
     
     @GObject.Property

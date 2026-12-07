@@ -373,7 +373,15 @@ def find_pendant_apex(data: Tuple[np.ndarray, np.ndarray]) -> Optional[tuple]:
         across = -across
         s = -s
 
-    apex_band = s >= s.max() - 0.30 * span
+    # Only the rounded cap around the apex: taking a fraction of the drop's
+    # *height* instead would include the straight flanks, and a nearly straight
+    # arc fits a circle of enormous radius — which is exactly the seed that made
+    # the Young-Laplace fit diverge (bond numbers of 6, negative volumes).
+    half_width = float(np.abs(r).max())
+    if half_width <= 1:
+        return None
+
+    apex_band = (s >= s.max() - 1.2 * half_width) & (np.abs(r) <= 0.9 * half_width)
     if apex_band.sum() < 10:
         return None
 
@@ -383,6 +391,10 @@ def find_pendant_apex(data: Tuple[np.ndarray, np.ndarray]) -> Optional[tuple]:
     center_r, center_s, radius = _fit_circle_trimmed(arc_r, arc_s)
     if radius is None or not np.isfinite(radius) or radius <= 1:
         return None
+
+    # An apex radius larger than the drop itself is not a drop any more.
+    if radius > 3.0 * half_width:
+        radius = half_width
 
     # 'along' points from the neck towards the apex, so the apex is the point of
     # that circle furthest along the axis, not the nearest.
