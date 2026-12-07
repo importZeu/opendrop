@@ -205,6 +205,29 @@ class PendantAnalysisJob:
 
         self.bn_status.set(self.Status.EXTRACTING_FEATURES)
 
+    def _write_dump(self, suffix: str, features, extra: dict) -> None:
+        """Save the outline and the numbers so the calculation can be audited."""
+        try:
+            import os as _os
+
+            from opendrop.utility import dump
+
+            name = _os.path.basename(getattr(self, 'source_path', None) or 'image')
+            physical = self._physical_params or self._physical_params_factory.create()
+
+            payload = dump.analysis_payload(
+                index=0,
+                image_name=name,
+                drop_points=getattr(self, '_used_drop_points', None),
+                features=features,
+                features_params=getattr(self, '_used_features_params', None),
+                physical=physical,
+                extra=extra,
+            )
+            dump.write(name + suffix, payload)
+        except Exception:
+            pass
+
     def _estimate_from_outline(self, points: np.ndarray):
         """Bond, R0 and tension from the outline alone (own fit, see laplace_fit)."""
         from opendrop.app.ift.services.laplace_fit import interfacial_tension
@@ -274,6 +297,11 @@ class PendantAnalysisJob:
         self._used_drop_points = features.drop_points
 
         self._own_estimate = self._estimate_from_outline(features.drop_points)
+
+        self._write_dump('', features, {
+            'estimate': self._own_estimate,
+            'contour_points_count': int(features.drop_points.shape[1]),
+        })
 
         fit_points = _clean_contour(features.drop_points)
         try:
@@ -378,6 +406,20 @@ class PendantAnalysisJob:
         if getattr(self, '_own_estimate', None) is None:
             self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
+
+        self._write_dump('-fit', self._features if self._features is not None else None, {
+            'stock': {
+                'bond': float(bond),
+                'radius_px': float(radius_px),
+                'apex': [float(apex_x), float(apex_y)],
+                'rotation': float(rotation),
+                'objective': float(result.objective),
+                'volume_px3': float(volume_px),
+                'surface_area_px2': float(surface_area_px),
+                'ift_mN_m': float(1e3 * ift) if np.isfinite(ift) else None,
+            },
+            'estimate': getattr(self, '_own_estimate', None),
+        })
 
         self.bn_status.set(self.Status.FINISHED)
 

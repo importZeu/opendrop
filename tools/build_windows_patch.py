@@ -19,6 +19,7 @@ MODULES = [
     'opendrop/__main__.py',
     'opendrop/app/app.py',
     'opendrop/utility/diagnostics.py',
+    'opendrop/utility/dump.py',
     'opendrop/features/pendant.py',
     'opendrop/app/ift/ift_experiment.py',
     'opendrop/app/ift/report/report.py',
