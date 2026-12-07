@@ -143,9 +143,8 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         )
         dialog.format_secondary_text(
             'O pixel scale vem da largura da agulha em pixels, e ela ainda não foi medida '
-            'nesta imagem.
-
-'
+            'nesta imagem.'
+            '\n\n'
             'Vá para a página Preparation, escolha "Needle region" e desenhe a caixa sobre '
             'o filete — de preferência no meio da agulha, com uma folga nas laterais. '
             'O programa amplia a caixa sozinho e mede a largura.'
