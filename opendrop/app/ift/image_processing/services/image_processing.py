@@ -95,6 +95,13 @@ class IFTImageProcessingModel:
             in_clip=region_clip,
         )
 
+        # Area to ignore: flattened before the contour is searched for, so a
+        # reflection inside the drop is not taken for its surface.
+        self.exclude_region_plugin = DefineRegionPluginModel(
+            in_region=GObjectPropertyBindable(features_params_factory, 'exclude-region'),
+            in_clip=region_clip,
+        )
+
         self.preview_plugin = IFTPreviewPluginModel(
             image_acquisition=image_acquisition,
             features_params_factory=features_params_factory,
@@ -104,6 +111,15 @@ class IFTImageProcessingModel:
 
         # If the program was restarted with the Update button, reopen that work.
         GLib.idle_add(self.restore_pending_session)
+
+        # Pixel scale follows the needle: once the diameter is typed and the
+        # needle box is drawn, each image is calibrated without typing anything.
+        from opendrop.app.ift.services.auto_calibration import AutoPixelScale
+        self._auto_pixel_scale = AutoPixelScale(
+            features_service,
+            features_params_factory,
+            physical_params_factory,
+        )
 
     def _session_service(self):
         """The running experiment's session, resolved lazily."""

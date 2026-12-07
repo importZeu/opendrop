@@ -63,6 +63,7 @@ def _region_from_list(values) -> Optional[Rect2[int]]:
 class PendantFeaturesParamsFactory(GObject.Object):
     _drop_region: Optional[Rect2[int]] = None
     _needle_region: Optional[Rect2[int]] = None
+    _exclude_region: Optional[Rect2[int]] = None
     _thresh1 = 80.0
     _thresh2 = 160.0
 
@@ -92,12 +93,16 @@ class PendantFeaturesParamsFactory(GObject.Object):
         log('regiões: trocou para o índice {}'.format(index))
 
     def _remember_current_regions(self) -> None:
-        self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
+        self._regions_by_index[self._current_index] = (
+            self._drop_region, self._needle_region, self._exclude_region)
 
     def _restore_current_regions(self) -> None:
-        drop_region, needle_region = self._regions_by_index.get(self._current_index, (None, None))
+        drop_region, needle_region, exclude_region = self._regions_by_index.get(
+            self._current_index, (None, None, None),
+        )
 
-        if drop_region is self._drop_region and needle_region is self._needle_region:
+        if (drop_region is self._drop_region and needle_region is self._needle_region
+                and exclude_region is self._exclude_region):
             return
 
         # Assign through the properties, not the private attributes: the drawn
@@ -105,10 +110,11 @@ class PendantFeaturesParamsFactory(GObject.Object):
         # writing '_drop_region' alone cleared nothing on screen.
         self.drop_region = drop_region
         self.needle_region = needle_region
+        self.exclude_region = exclude_region
 
         from opendrop.utility.diagnostics import log
-        log('regiões: índice {} -> gota={} agulha={}'.format(
-            self._current_index, drop_region, needle_region,
+        log('regiões: índice {} -> gota={} agulha={} excluir={}'.format(
+            self._current_index, drop_region, needle_region, exclude_region,
         ))
 
     def export_state(self) -> dict:
@@ -116,8 +122,8 @@ class PendantFeaturesParamsFactory(GObject.Object):
         self._remember_current_regions()
 
         regions = {}
-        for index, (drop_region, needle_region) in self._regions_by_index.items():
-            if drop_region is None and needle_region is None:
+        for index, (drop_region, needle_region, exclude_region) in self._regions_by_index.items():
+            if drop_region is None and needle_region is None and exclude_region is None:
                 continue
             regions[str(index)] = {
                 'drop': None if drop_region is None else [
@@ -127,6 +133,10 @@ class PendantFeaturesParamsFactory(GObject.Object):
                 'needle': None if needle_region is None else [
                     int(needle_region.x0), int(needle_region.y0),
                     int(needle_region.x1), int(needle_region.y1),
+                ],
+                'exclude': None if exclude_region is None else [
+                    int(exclude_region.x0), int(exclude_region.y0),
+                    int(exclude_region.x1), int(exclude_region.y1),
                 ],
             }
 
@@ -150,6 +160,7 @@ class PendantFeaturesParamsFactory(GObject.Object):
             regions[index] = (
                 _region_from_list(value.get('drop')),
                 _region_from_list(value.get('needle')),
+                _region_from_list(value.get('exclude')),
             )
 
         self._regions_by_index = regions
@@ -160,18 +171,21 @@ class PendantFeaturesParamsFactory(GObject.Object):
         if 'thresh2' in state:
             self._thresh2 = float(state['thresh2'])
 
-        self._drop_region, self._needle_region = (None, None)
+        self._drop_region, self._needle_region, self._exclude_region = (None, None, None)
         self._restore_current_regions()
 
     def params_for_index(self, index: int) -> 'PendantFeaturesParams':
         """Snapshot of the parameters for one image, used when analysing it."""
         self._remember_current_regions()
 
-        drop_region, needle_region = self._regions_by_index.get(int(index), (None, None))
+        drop_region, needle_region, exclude_region = self._regions_by_index.get(
+            int(index), (None, None, None),
+        )
 
         return PendantFeaturesParams(
             drop_region=drop_region,
             needle_region=needle_region,
+            exclude_region=exclude_region,
             thresh1=self._thresh1,
             thresh2=self._thresh2,
         )
@@ -180,6 +194,7 @@ class PendantFeaturesParamsFactory(GObject.Object):
         return PendantFeaturesParams(
             drop_region=self._drop_region,
             needle_region=self._needle_region,
+            exclude_region=self._exclude_region,
             thresh1=self._thresh1,
             thresh2=self._thresh2,
         )
@@ -226,6 +241,15 @@ class PendantFeaturesParamsFactory(GObject.Object):
         self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
         self.changed.emit()
 
+    @GObject.Property
+    def exclude_region(self) -> Optional[Rect2[int]]:
+        return self._exclude_region
+
+    @exclude_region.setter
+    def exclude_region(self, region: Optional[Rect2[int]]) -> None:
+        self._exclude_region = region
+        self.changed.emit()
+
 
 class PendantFeaturesParams:
     """Plain Old Data structure"""
@@ -234,6 +258,7 @@ class PendantFeaturesParams:
     thresh2: float
     needle_region: Optional[Rect2[int]]
     drop_region: Optional[Rect2[int]]
+    exclude_region: Optional[Rect2[int]]
 
     def __init__(
             self,
@@ -241,11 +266,13 @@ class PendantFeaturesParams:
             thresh2: float,
             needle_region: Optional[Rect2[int]],
             drop_region: Optional[Rect2[int]],
+            exclude_region: Optional[Rect2[int]] = None,
     ) -> None:
         self.thresh1 = thresh1
         self.thresh2 = thresh2
         self.needle_region = needle_region
         self.drop_region = drop_region
+        self.exclude_region = exclude_region
 
 
 class PendantFeaturesService:
@@ -273,6 +300,7 @@ class PendantFeaturesService:
             image,
             params.drop_region,
             params.needle_region,
+            getattr(params, 'exclude_region', None),
             thresh1=params.thresh1,
             thresh2=params.thresh2,
             labels=labels,

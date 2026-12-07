@@ -34,6 +34,7 @@ from .services.image_processing import IFTImageProcessingModel
 from .services.plugins import ToolID
 from .services.plugins.drop_region import ift_drop_region_plugin_cs
 from .services.plugins.edge_detection import edge_detection_plugin_cs
+from .services.plugins.exclude_region import ift_exclude_region_plugin_cs
 from .services.plugins.needle_region import ift_needle_region_plugin_cs
 from .services.plugins.preview import ift_preview_plugin_cs
 
@@ -99,6 +100,7 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
             tool_ids=[
                 ToolID.DROP_REGION,
                 ToolID.NEEDLE_REGION,
+                ToolID.EXCLUDE_REGION,
             ],
             plugins=[
                 ift_drop_region_plugin_cs.factory(
@@ -107,6 +109,10 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
                 ),
                 ift_needle_region_plugin_cs.factory(
                     model=self._service.needle_region_plugin,
+                    z_index=DrawPriority.OVERLAY,
+                ),
+                ift_exclude_region_plugin_cs.factory(
+                    model=self._service.exclude_region_plugin,
                     z_index=DrawPriority.OVERLAY,
                 ),
                 ift_preview_plugin_cs.factory(

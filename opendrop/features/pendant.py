@@ -48,6 +48,7 @@ def extract_pendant_features(
         image,
         drop_region: Optional[Rect2[int]] = None,
         needle_region: Optional[Rect2[int]] = None,
+        exclude_region: Optional[Rect2[int]] = None,
         *,
         thresh1: float = 80.0,
         thresh2: float = 160.0,
@@ -69,6 +70,9 @@ def extract_pendant_features(
     drop_apex = None
     drop_radius = None
     drop_rotation = None
+
+    if drop_image is not None and exclude_region is not None:
+        drop_image = _flatten_excluded(drop_image, drop_region, exclude_region)
 
     if drop_image is not None:
         if len(drop_image.shape) > 2:
@@ -188,6 +192,42 @@ def extract_pendant_features(
         needle_rect = needle_rect,
         needle_diameter = needle_diameter,
     )
+
+
+
+def _flatten_excluded(drop_image: np.ndarray, drop_region, exclude_region) -> np.ndarray:
+    """Replace the excluded area with the intensity around it.
+
+    Whatever sits inside the excluded box — a specular reflection in the drop, a
+    bubble, a shadow — must not leave an edge for the contour to follow. The fill
+    value is the median of a ring just outside the box, so the patch blends with
+    its own surroundings instead of with the whole image.
+    """
+    out = np.array(drop_image, copy=True)
+
+    x0 = max(int(exclude_region.x0) - int(drop_region.x0), 0)
+    y0 = max(int(exclude_region.y0) - int(drop_region.y0), 0)
+    x1 = min(int(exclude_region.x1) - int(drop_region.x0), out.shape[1] - 1)
+    y1 = min(int(exclude_region.y1) - int(drop_region.y0), out.shape[0] - 1)
+
+    if x1 <= x0 or y1 <= y0:
+        return out
+
+    mask = np.zeros(out.shape[:2], np.uint8)
+    mask[y0:y1 + 1, x0:x1 + 1] = 255
+
+    ring = cv2.dilate(mask, np.ones((31, 31), np.uint8)) & cv2.bitwise_not(mask)
+    neighbours = out[ring > 0]
+
+    if neighbours.size == 0:
+        neighbours = out[mask == 0]
+
+    if neighbours.size == 0:
+        return out
+
+    out[mask > 0] = float(np.median(neighbours))
+
+    return out
 
 
 def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.ndarray:
