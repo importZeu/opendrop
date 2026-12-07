@@ -228,10 +228,13 @@ class IFTImageProcessingModel:
                 rotation.set_session_name(name)
 
             window = self._parent_window()
-            if window is not None and name:
+            if window is not None:
                 title = window.get_title() or ''
-                if 'sessão:' not in title:
-                    window.set_title('{}  —  sessão: {}'.format(title, name))
+                if 'sessão:' in title:
+                    title = title.split('sessão:')[0].rstrip(' —-·')
+                if name:
+                    title = '{}  —  sessão: {}'.format(title, name)
+                window.set_title(title)
         except Exception:
             from opendrop.utility.diagnostics import log_exception
             log_exception('sessão: falha ao mostrar o nome no cabeçalho')

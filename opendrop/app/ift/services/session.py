@@ -103,7 +103,9 @@ class IFTSession(GObject.Object):
     def set_session_name(self, name) -> None:
         """Name this session (used in the file name and in the header)."""
         text = (name or '').strip()
-        self.session_name = text or None
+
+        # 'ift' is the placeholder written by older versions; treat it as no name.
+        self.session_name = None if text in ('', 'ift') else text
 
     @GObject.Property(flags=GObject.ParamFlags.READABLE | GObject.ParamFlags.EXPLICIT_NOTIFY)
     def analyses(self) -> Sequence[PendantAnalysisJob]:

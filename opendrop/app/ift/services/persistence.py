@@ -94,11 +94,25 @@ def session_summary(path: str) -> str:
     regions = state.get('features', {}).get('regions') or {}
     saved_at = (state.get('saved_at') or '').replace('T', ' ')
 
-    first = os.path.basename(images[0]) if images else '(sem imagens)'
+    # The name comes first: it is what tells two sessions of the same day apart.
+    name = (state.get('name') or '').strip()
+    if name in ('', 'ift'):
+        # Sessions saved before naming existed carry the default; the folder of
+        # the images is the next best label ("Vermelha", "esmalte", ...).
+        pastas = {os.path.basename(os.path.dirname(str(p))) for p in images}
+        pastas.discard('')
+        name = ' / '.join(sorted(pastas)) if pastas else '(sem nome)'
 
-    return '{}  ·  {} imagens  ·  {} com caixas  ·  {}'.format(
-        saved_at, len(images), len(regions), first,
-    )
+    pasta = ''
+    if images:
+        pasta = os.path.basename(os.path.dirname(str(images[0])))
+
+    partes = [name, saved_at, '{} imagens'.format(len(images)),
+              '{} com caixas'.format(len(regions))]
+    if pasta and pasta != name:
+        partes.append(pasta)
+
+    return '  ·  '.join(partes)
 
 
 def request_restore(state: dict) -> None:
