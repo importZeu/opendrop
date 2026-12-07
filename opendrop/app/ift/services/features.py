@@ -75,6 +75,9 @@ class PendantFeaturesParamsFactory(GObject.Object):
         self._current_index = index
         self._restore_current_regions()
 
+        from opendrop.utility.diagnostics import log
+        log('regiões: trocou para o índice {}'.format(index))
+
     def _remember_current_regions(self) -> None:
         self._regions_by_index[self._current_index] = (self._drop_region, self._needle_region)
 
@@ -84,9 +87,16 @@ class PendantFeaturesParamsFactory(GObject.Object):
         if drop_region is self._drop_region and needle_region is self._needle_region:
             return
 
-        self._drop_region = drop_region
-        self._needle_region = needle_region
-        self.changed.emit()
+        # Assign through the properties, not the private attributes: the drawn
+        # rectangles in the canvas are bound to the property notifications, so
+        # writing '_drop_region' alone cleared nothing on screen.
+        self.drop_region = drop_region
+        self.needle_region = needle_region
+
+        from opendrop.utility.diagnostics import log
+        log('regiões: índice {} -> gota={} agulha={}'.format(
+            self._current_index, drop_region, needle_region,
+        ))
 
     def params_for_index(self, index: int) -> 'PendantFeaturesParams':
         """Snapshot of the parameters for one image, used when analysing it."""
