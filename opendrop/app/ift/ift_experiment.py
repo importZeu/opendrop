@@ -81,6 +81,14 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         )
 
     def _add_session_buttons_to_acquisition(self) -> None:
+        from opendrop.utility.diagnostics import log_exception
+
+        try:
+            self._add_session_buttons_to_acquisition_inner()
+        except Exception:
+            log_exception('acquisition: falha ao adicionar os botões de sessão')
+
+    def _add_session_buttons_to_acquisition_inner(self) -> None:
         """Session controls on the first page too, so work can be reopened before
         the images are chosen."""
         try:
@@ -110,7 +118,15 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         add_button('Update', 'Save, restart and come back to this session',
                    lambda *_: update_and_restart_now())
 
-        footer.pack_start(box, False, False, 0)
+        container = footer
+        if not hasattr(container, 'pack_start'):
+            container = footer.get_child() if hasattr(footer, 'get_child') else None
+
+        if container is None or not hasattr(container, 'pack_start'):
+            box.destroy()
+            return
+
+        container.pack_start(box, False, False, 0)
         box.show_all()
 
     def prepare(self, *_) -> None:
