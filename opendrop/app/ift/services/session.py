@@ -120,15 +120,31 @@ class IFTSession(GObject.Object):
         if not input_images:
             raise ValueError('Nenhuma imagem carregada. Escolha as imagens na página Acquisition.')
 
-        # Every image is analysed with the regions of interest currently set on
-        # the Preparation page.
-        self._analyses = tuple(
-            self._analysis_service.analyse(
-                image,
-                features_params=self._features_params_factory.create(),
+        # Each image is analysed with the boxes drawn for that image, so the
+        # regions of one frame never influence the result of another. Images
+        # without boxes are skipped instead of silently using someone else's.
+        analyses = []
+        skipped = 0
+        for index, image in enumerate(input_images):
+            features_params = self._features_params_factory.params_for_index(index)
+            if features_params.drop_region is None or features_params.needle_region is None:
+                skipped += 1
+                continue
+
+            analyses.append(
+                self._analysis_service.analyse(image, features_params=features_params)
             )
-            for image in input_images
-        )
+
+        log('start_analyses: {} análise(s), {} imagem(ns) sem regiões'.format(len(analyses), skipped))
+
+        if not analyses:
+            raise ValueError(
+                'Nenhuma imagem tem as regiões da gota e da agulha marcadas.\n\n'
+                'Volte para a página Preparation e desenhe as duas caixas em '
+                'pelo menos uma imagem.'
+            )
+
+        self._analyses = tuple(analyses)
         self._analyses_saved = False
         self.notify('analyses')
         self.notify('analyses_saved')

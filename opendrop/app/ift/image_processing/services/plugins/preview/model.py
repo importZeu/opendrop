@@ -118,6 +118,28 @@ class IFTPreviewPluginModel:
         self._acquirer_controller = new_acquirer_controller
         self.bn_acquirer_controller.poke()
 
+        # Regions of interest belong to one image. The controller owns the index
+        # of the frame on screen, so follow it here and let the parameters
+        # factory remember/restore the boxes of each frame.
+        if new_acquirer_controller is not None:
+            bn_index = getattr(new_acquirer_controller, 'bn_showing_image_index', None)
+            if bn_index is not None:
+                self._index_connection = bn_index.on_changed.connect(
+                    self._hdl_showing_index_changed
+                )
+                self._hdl_showing_index_changed()
+
+    def _hdl_showing_index_changed(self, *_) -> None:
+        controller = self._acquirer_controller
+        if controller is None:
+            return
+
+        index = controller.bn_showing_image_index.get()
+        if index is None:
+            return
+
+        self._features_params_factory.set_current_index(index)
+
     def _show_features(self, features: Optional[PendantFeatures]) -> None:
         if features is None:
             self.bn_labels.set(None)
@@ -130,6 +152,11 @@ class IFTPreviewPluginModel:
         self.bn_needle_rect.set(features.needle_rect)
 
     def _destroy_acquirer_controller(self) -> None:
+        connection = getattr(self, '_index_connection', None)
+        if connection is not None:
+            connection.disconnect()
+            self._index_connection = None
+
         acquirer_controller = self._acquirer_controller
         if acquirer_controller is None:
             return
