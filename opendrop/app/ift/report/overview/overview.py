@@ -127,7 +127,80 @@ class IFTReportOverviewPresenter(Presenter[Gtk.Paned]):
 
             lines.append('\t'.join(row))
 
+        lines.append('')
+        lines.extend(self._summary_lines(analyses))
+
         return '\n'.join(lines) + '\n'
+
+    @staticmethod
+    def _summary_lines(analyses) -> list:
+        """Mean, standard deviation and standard deviation of the mean.
+
+        The standard deviation of the mean (SEM) is what belongs in a report when
+        the value quoted is the average of several drops, so it is spelled out in
+        its own row instead of being left for the reader to divide by sqrt(n).
+        """
+        columns = [
+            ('IFT [mN/m]', lambda a: 1e3 * a.bn_interfacial_tension.get()),
+            ('Volume [mm^3]', lambda a: 1e9 * a.bn_volume.get()),
+            ('Surface area [mm^2]', lambda a: 1e6 * a.bn_surface_area.get()),
+            ('Bond number', lambda a: a.bn_bond_number.get()),
+            ('Worthington number', lambda a: a.bn_worthington.get()),
+        ]
+
+        values = {}
+        for title, getter in columns:
+            collected = []
+            for analysis in analyses:
+                try:
+                    value = getter(analysis)
+                except Exception:
+                    continue
+                if value is None or not math.isfinite(float(value)):
+                    continue
+                collected.append(float(value))
+            values[title] = collected
+
+        def row(label, function):
+            cells = [label]
+            for title, _ in columns:
+                data = values[title]
+                cells.append(function(data))
+            return '\t'.join(cells)
+
+        def mean(data):
+            return format(sum(data) / len(data), '.4g') if data else ''
+
+        def sd(data):
+            if len(data) < 2:
+                return ''
+            average = sum(data) / len(data)
+            variance = sum((x - average) ** 2 for x in data) / (len(data) - 1)
+            return format(variance ** 0.5, '.3g')
+
+        def sem(data):
+            if len(data) < 2:
+                return ''
+            average = sum(data) / len(data)
+            variance = sum((x - average) ** 2 for x in data) / (len(data) - 1)
+            return format((variance / len(data)) ** 0.5, '.3g')
+
+        def cv(data):
+            if len(data) < 2:
+                return ''
+            average = sum(data) / len(data)
+            if average == 0:
+                return ''
+            variance = sum((x - average) ** 2 for x in data) / (len(data) - 1)
+            return format(100 * variance ** 0.5 / abs(average), '.3g')
+
+        return [
+            row('Mean', mean),
+            row('SD', sd),
+            row('SEM (SD of the mean)', sem),
+            row('CV [%]', cv),
+            row('n', lambda data: str(len(data))),
+        ]
 
     @staticmethod
     def _format(value: float, spec: str) -> str:
