@@ -50,6 +50,26 @@ from .plugins.edge_detection import EdgeDetectionPluginModel
 from .plugins.preview import IFTPreviewPluginModel
 
 
+_INSTANCE = None  # type: object
+
+
+def save_session_now():
+    """Save the current work from anywhere in the experiment."""
+    return None if _INSTANCE is None else _INSTANCE.save_session()
+
+
+def open_session_dialog_now() -> None:
+    """Open the sessions list from anywhere in the experiment."""
+    if _INSTANCE is not None:
+        _INSTANCE.open_session()
+
+
+def update_and_restart_now() -> None:
+    """Save and restart into the same session from anywhere."""
+    if _INSTANCE is not None:
+        _INSTANCE.update_and_restart()
+
+
 @singleton
 class IFTImageProcessingModel:
     @inject
@@ -61,6 +81,9 @@ class IFTImageProcessingModel:
             physical_params_factory: PendantPhysicalParamsFactory,
             session=None,
     ) -> None:
+        global _INSTANCE
+        _INSTANCE = self
+
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
         self._physical_params_factory = physical_params_factory

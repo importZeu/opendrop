@@ -56,6 +56,8 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         session.bind_property('analyses', self.progress_helper, 'analyses', GObject.BindingFlags.SYNC_CREATE)
 
     def after_view_init(self) -> None:
+        self._add_session_buttons_to_acquisition()
+
         self.session.bind_property('analyses', self.report_page, 'analyses', GObject.BindingFlags.SYNC_CREATE)
 
         self.progress_helper.bind_property(
@@ -77,6 +79,33 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         self.progress_helper.bind_property(
             'est-complete', self.analysis_footer, 'time-complete', GObject.BindingFlags.SYNC_CREATE
         )
+
+    def _add_session_buttons_to_acquisition(self) -> None:
+        """Session controls on the first page too, so work can be reopened before
+        the images are chosen."""
+        try:
+            footer = self.action_area.get_child_by_name('0')
+        except Exception:
+            footer = None
+
+        if footer is None:
+            return
+
+        from opendrop.app.ift.image_processing.services.image_processing import (
+            save_session_now, open_session_dialog_now, update_and_restart_now,
+        )
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, margin=4)
+        box.pack_start(Gtk.Button(label='Sessions...', tooltip_text='Open a saved session (double-click it)',
+                                  clicked=lambda *_: open_session_dialog_now()), False, False, 0)
+        box.pack_start(Gtk.Button(label='Save session', tooltip_text='Save the images, the boxes, the zoom, '
+                                                                    'the contrast and the angle',
+                                  clicked=lambda *_: save_session_now()), False, False, 0)
+        box.pack_start(Gtk.Button(label='Update', tooltip_text='Save, restart and come back to this session',
+                                  clicked=lambda *_: update_and_restart_now()), False, False, 0)
+
+        footer.pack_start(box, False, False, 0)
+        box.show_all()
 
     def prepare(self, *_) -> None:
         # Update footer to show current page's action widgets.
