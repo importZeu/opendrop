@@ -64,6 +64,14 @@ class ImageSequenceAcquirer(ImageAcquirer):
         # user commits it with "Apply as new image".
         self._zoom_backup = None
 
+        # Accumulated zoom, so a session can be saved and restored.
+        self._zoom_factor = 1.0
+        self._zoom_anchor = None  # type: Optional[Tuple[float, float]]
+
+    def get_zoom(self) -> Tuple[float, Optional[Tuple[float, float]]]:
+        """Return the accumulated zoom ``(factor, anchor)``."""
+        return self._zoom_factor, self._zoom_anchor
+
     # Rotation and contrast adjustments
 
     def get_rotation(self) -> float:
@@ -128,6 +136,8 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
         raw_images, baked_rotation, baked_contrast, rotation, contrast = self._zoom_backup
         self._zoom_backup = None
+        self._zoom_factor = 1.0
+        self._zoom_anchor = None
 
         self._raw_images = list(raw_images)
         self._baked_rotation = baked_rotation
@@ -178,6 +188,11 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
         self._raw_images = [zoom_image(image, factor, anchor) for image in images]
 
+        # Remember the accumulated zoom for session saving.
+        self._zoom_factor *= factor
+        if anchor is not None:
+            self._zoom_anchor = anchor
+
         # The adjustments are now part of the pixels.
         self._baked_rotation = 0.0
         self._baked_contrast = 1.0
@@ -192,6 +207,8 @@ class ImageSequenceAcquirer(ImageAcquirer):
         """Set the unadjusted images, then apply the current adjustments."""
         self._raw_images = list(images)
         self._zoom_backup = None
+        self._zoom_factor = 1.0
+        self._zoom_anchor = None
         self._update_images()
 
     def _update_images(self) -> None:

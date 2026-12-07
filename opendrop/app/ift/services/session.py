@@ -27,6 +27,8 @@
 
 
 from typing import Sequence
+import math
+import os
 
 from gi.repository import GObject
 from injector import Binder, Module, inject, singleton
@@ -63,6 +65,7 @@ class IFTSession(GObject.Object):
             image_acquisition: ImageAcquisitionService,
             features_service: PendantFeaturesService,
             features_params_factory: PendantFeaturesParamsFactory,
+            physical_params_factory: PendantPhysicalParamsFactory,
             ylfit_service: YoungLaplaceFitService,
             analysis_service: PendantAnalysisService,
     ) -> None:
@@ -71,6 +74,7 @@ class IFTSession(GObject.Object):
 
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
+        self._physical_params_factory = physical_params_factory
 
         self._features_service = features_service
         self._ylfit_service = ylfit_service
@@ -104,6 +108,95 @@ class IFTSession(GObject.Object):
             return True
 
         return False
+
+    def capture_state(self) -> dict:
+        """Everything needed to reopen this work exactly as it is now."""
+        acquirer = self._image_acquisition.bn_acquirer.get()
+
+        state = {
+            'name': 'ift',
+            'images': [],
+            'features': self._features_params_factory.export_state(),
+            'physical': {},
+            'adjustments': {},
+            'current_index': 0,
+        }
+
+        if acquirer is not None:
+            paths = getattr(acquirer, 'bn_last_loaded_paths', None)
+            if paths is not None:
+                state['images'] = [str(path) for path in paths.get()]
+
+            try:
+                state['adjustments'] = {
+                    'rotation': float(acquirer.get_rotation()),
+                    'contrast': float(acquirer.get_contrast()),
+                    'zoom_factor': float(acquirer.get_zoom()[0]),
+                    'zoom_anchor': list(acquirer.get_zoom()[1] or []),
+                }
+            except Exception:
+                pass
+
+            try:
+                state['current_index'] = int(acquirer.bn_current_index.get())
+            except Exception:
+                pass
+
+        physical = self._physical_params_factory.create()
+        state['physical'] = {
+            'drop_density': physical.drop_density,
+            'continuous_density': physical.continuous_density,
+            'needle_diameter': physical.needle_diameter,
+            'pixel_scale': physical.pixel_scale,
+            'gravity': physical.gravity,
+        }
+
+        return state
+
+    def apply_state(self, state: dict) -> None:
+        """Reload the images and put back the adjustments and the boxes."""
+        from opendrop.utility.diagnostics import log, log_exception
+
+        acquirer = self._image_acquisition.bn_acquirer.get()
+        images = [path for path in (state.get('images') or []) if os.path.isfile(path)]
+
+        log('sessão: reabrindo {} imagem(ns)'.format(len(images)))
+
+        if acquirer is not None and images:
+            try:
+                acquirer.load_image_paths(images)
+            except Exception:
+                log_exception('sessão: falha ao carregar as imagens')
+
+        physical = state.get('physical') or {}
+        for key in ('drop_density', 'continuous_density', 'needle_diameter',
+                    'pixel_scale', 'gravity'):
+            value = physical.get(key)
+            if isinstance(value, (int, float)) and math.isfinite(float(value)):
+                try:
+                    setattr(self._physical_params_factory, key, float(value))
+                except Exception:
+                    pass
+
+        adjustments = state.get('adjustments') or {}
+        if acquirer is not None:
+            try:
+                if 'contrast' in adjustments:
+                    acquirer.set_contrast(float(adjustments['contrast']))
+                if 'rotation' in adjustments:
+                    acquirer.set_rotation(float(adjustments['rotation']))
+
+                zoom_factor = float(adjustments.get('zoom_factor') or 1.0)
+                if zoom_factor > 1.0:
+                    anchor = adjustments.get('zoom_anchor') or None
+                    acquirer.zoom_into(zoom_factor, tuple(anchor) if anchor else None)
+            except Exception:
+                log_exception('sessão: falha ao reaplicar os ajustes')
+
+        try:
+            self._features_params_factory.import_state(state.get('features') or {})
+        except Exception:
+            log_exception('sessão: falha ao restaurar as caixas')
 
     def start_analyses(self) -> None:
         from opendrop.utility.diagnostics import log

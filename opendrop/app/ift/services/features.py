@@ -47,6 +47,19 @@ __all__ = (
 )
 
 
+def _region_from_list(values) -> Optional[Rect2[int]]:
+    """Rebuild a rectangle saved as ``[x0, y0, x1, y1]``."""
+    if not values or len(values) != 4:
+        return None
+
+    x0, y0, x1, y1 = (int(v) for v in values)
+
+    return Rect2(
+        x0=min(x0, x1), y0=min(y0, y1),
+        x1=max(x0, x1), y1=max(y0, y1),
+    )
+
+
 class PendantFeaturesParamsFactory(GObject.Object):
     _drop_region: Optional[Rect2[int]] = None
     _needle_region: Optional[Rect2[int]] = None
@@ -97,6 +110,58 @@ class PendantFeaturesParamsFactory(GObject.Object):
         log('regiões: índice {} -> gota={} agulha={}'.format(
             self._current_index, drop_region, needle_region,
         ))
+
+    def export_state(self) -> dict:
+        """Regions and thresholds, in a form that can be written to JSON."""
+        self._remember_current_regions()
+
+        regions = {}
+        for index, (drop_region, needle_region) in self._regions_by_index.items():
+            if drop_region is None and needle_region is None:
+                continue
+            regions[str(index)] = {
+                'drop': None if drop_region is None else [
+                    int(drop_region.x0), int(drop_region.y0),
+                    int(drop_region.x1), int(drop_region.y1),
+                ],
+                'needle': None if needle_region is None else [
+                    int(needle_region.x0), int(needle_region.y0),
+                    int(needle_region.x1), int(needle_region.y1),
+                ],
+            }
+
+        return {
+            'regions': regions,
+            'thresh1': float(self._thresh1),
+            'thresh2': float(self._thresh2),
+            'current_index': int(self._current_index),
+        }
+
+    def import_state(self, state: dict) -> None:
+        """Put back regions and thresholds saved by :meth:`export_state`."""
+        regions = {}
+
+        for key, value in (state.get('regions') or {}).items():
+            try:
+                index = int(key)
+            except (TypeError, ValueError):
+                continue
+
+            regions[index] = (
+                _region_from_list(value.get('drop')),
+                _region_from_list(value.get('needle')),
+            )
+
+        self._regions_by_index = regions
+        self._current_index = int(state.get('current_index') or 0)
+
+        if 'thresh1' in state:
+            self._thresh1 = float(state['thresh1'])
+        if 'thresh2' in state:
+            self._thresh2 = float(state['thresh2'])
+
+        self._drop_region, self._needle_region = (None, None)
+        self._restore_current_regions()
 
     def params_for_index(self, index: int) -> 'PendantFeaturesParams':
         """Snapshot of the parameters for one image, used when analysing it."""

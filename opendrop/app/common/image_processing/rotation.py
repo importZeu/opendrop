@@ -99,11 +99,39 @@ class ImageRotationModel:
         self._pending_rotation = None  # type: Optional[float]
         self._rotation_timer = None
 
+        # Actions the host experiment can plug in (sessions live there).
+        self._on_save_session = None  # type: Optional[Callable[[], None]]
+        self._on_open_session = None  # type: Optional[Callable[[], None]]
+        self._on_update = None  # type: Optional[Callable[[], None]]
+
         self.__event_connections = (
             image_acquisition.bn_acquirer.on_changed.connect(self._hdl_acquirer_changed),
         )
 
         self._connect_images()
+
+    def set_session_actions(
+            self,
+            save: Optional[Callable[[], None]] = None,
+            open: Optional[Callable[[], None]] = None,
+            update: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Let the host plug in what the session buttons do."""
+        self._on_save_session = save
+        self._on_open_session = open
+        self._on_update = update
+
+    def save_session(self) -> None:
+        if self._on_save_session is not None:
+            self._on_save_session()
+
+    def open_session(self) -> None:
+        if self._on_open_session is not None:
+            self._on_open_session()
+
+    def update_and_restart(self) -> None:
+        if self._on_update is not None:
+            self._on_update()
 
     def _get_acquirer(self) -> Optional[ImageSequenceAcquirer]:
         acquirer = self._image_acquisition.bn_acquirer.get()
@@ -441,6 +469,22 @@ class RotationBar(Gtk.Box):
         adjust_row.pack_start(self._btn_apply, False, False, 10)
 
         self.pack_start(adjust_row, False, False, 0)
+
+        # Session row: keep the work on disk, reopen it, or restart into it.
+        session_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        session_row.pack_start(self._make_button(
+            'Save the images, the boxes of each image, the zoom, the contrast and '
+            'the angle, so this work can be reopened later.',
+            'Save session', lambda: model.save_session()), False, False, 0)
+        session_row.pack_start(self._make_button(
+            'Open a saved session (double-click it in the list).',
+            'Sessions...', lambda: model.open_session()), False, False, 0)
+        session_row.pack_start(self._make_button(
+            'Save this session, close the program and open it again on the same '
+            'session — use it after updating the software.',
+            'Update', lambda: model.update_and_restart()), False, False, 0)
+
+        self.pack_start(session_row, False, False, 0)
 
         self._event_connections = (
             model.bn_rotation.on_changed.connect(self._update),

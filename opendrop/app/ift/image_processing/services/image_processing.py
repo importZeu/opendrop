@@ -28,6 +28,7 @@
 
 from typing import Optional
 
+from gi.repository import GLib, Gtk
 from injector import inject, singleton
 from opendrop.app.common.services.acquisition import ImageAcquisitionService
 from opendrop.app.common.image_processing.rotation import ImageRotationModel
@@ -39,6 +40,7 @@ from opendrop.app.ift.services.features import (
     PendantFeaturesService,
 )
 from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
+from opendrop.app.ift.services.session import IFTSession
 from opendrop.utility.bindable import AccessorBindable, VariableBindable
 from opendrop.utility.bindable.gextension import GObjectPropertyBindable
 from opendrop.utility.rotation import rotate_rect_by_angle, zoom_rect
@@ -58,10 +60,12 @@ class IFTImageProcessingModel:
             features_params_factory: PendantFeaturesParamsFactory,
             features_service: PendantFeaturesService,
             physical_params_factory: PendantPhysicalParamsFactory,
+            session: 'IFTSession',
     ) -> None:
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
         self._physical_params_factory = physical_params_factory
+        self._session = session
 
         self.bn_active_tool = VariableBindable(ToolID.DROP_REGION)
 
@@ -97,6 +101,146 @@ class IFTImageProcessingModel:
             features_params_factory=features_params_factory,
             features_service=features_service,
         )
+
+        # If the program was restarted with the Update button, reopen that work.
+        GLib.idle_add(self.restore_pending_session)
+
+    # Sessions -----------------------------------------------------------
+
+    def save_session(self) -> Optional[str]:
+        """Write the current work (images, boxes, adjustments) to a file."""
+        from opendrop.app.ift.services import persistence
+        from opendrop.utility.diagnostics import log, log_exception
+
+        try:
+            path = persistence.save(self._session.capture_state())
+            log('sessão salva: {}'.format(path))
+            return path
+        except Exception:
+            log_exception('sessão: falha ao salvar')
+            return None
+
+    def open_session(self) -> None:
+        """Let the user pick a saved session; double-click opens it."""
+        from opendrop.app.ift.services import persistence
+
+        paths = persistence.list_sessions()
+
+        dialog = Gtk.Dialog(title='Sessions', parent=self._parent_window(), modal=True)
+        dialog.add_buttons('Cancel', Gtk.ResponseType.CANCEL, 'Open', Gtk.ResponseType.ACCEPT)
+        dialog.set_default_size(760, 420)
+
+        if not paths:
+            label = Gtk.Label(
+                label='No saved session yet.\n\nUse "Save session" first.',
+                margin=24,
+            )
+            dialog.get_content_area().add(label)
+            dialog.show_all()
+            dialog.run()
+            dialog.destroy()
+            return
+
+        listbox = Gtk.ListBox()
+        listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+
+        for path in paths:
+            row = Gtk.ListBoxRow()
+            row.session_path = path
+            row.add(Gtk.Label(label=persistence.session_summary(path), xalign=0, margin=8))
+            listbox.add(row)
+
+        scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True)
+        scroller.add(listbox)
+        dialog.get_content_area().add(scroller)
+
+        chosen = {'path': None}
+
+        def hdl_row_activated(_listbox, row) -> None:
+            chosen['path'] = getattr(row, 'session_path', None)
+            dialog.response(Gtk.ResponseType.ACCEPT)
+
+        listbox.connect('row-activated', hdl_row_activated)
+
+        dialog.show_all()
+        response = dialog.run()
+        dialog.destroy()
+
+        if response == Gtk.ResponseType.ACCEPT and chosen['path']:
+            self.open_session_file(chosen['path'])
+
+    def open_session_file(self, path: str) -> None:
+        from opendrop.app.ift.services import persistence
+        from opendrop.utility.diagnostics import log_exception
+
+        try:
+            self.apply_session(persistence.load(path))
+        except Exception:
+            log_exception('sessão: falha ao abrir {}'.format(path))
+
+    def apply_session(self, state: dict) -> None:
+        """Put a saved session back into the running program."""
+        self._session.apply_state(state)
+
+        index = int(state.get('current_index') or 0)
+        controller = self.preview_plugin.bn_acquirer_controller.get()
+
+        if controller is not None:
+            try:
+                controller.bn_showing_image_index.set(index)
+            except Exception:
+                pass
+
+    def update_and_restart(self) -> None:
+        """Save the session, reopen the program and land back on it."""
+        import subprocess
+        import sys
+
+        from opendrop.app.ift.services import persistence
+        from opendrop.utility.diagnostics import log_exception
+
+        try:
+            persistence.request_restore(self._session.capture_state())
+        except Exception:
+            log_exception('update: falha ao salvar a sessão')
+
+        try:
+            arguments = [argument for argument in sys.argv[1:] if not argument.startswith('--restore')]
+            subprocess.Popen([sys.executable] + arguments, close_fds=True)
+        except Exception:
+            log_exception('update: falha ao reabrir o programa')
+
+        application = Gtk.Application.get_default()
+        if application is not None:
+            application.quit()
+
+    def restore_pending_session(self) -> bool:
+        """Called once at start: reopen the session left by the Update button."""
+        from opendrop.app.ift.services import persistence
+        from opendrop.utility.diagnostics import log, log_exception
+
+        try:
+            state = persistence.consume_restore()
+        except Exception:
+            return False
+
+        if not state:
+            return False
+
+        log('sessão: restaurando a sessão anterior')
+        try:
+            self.apply_session(state)
+        except Exception:
+            log_exception('sessão: falha ao restaurar')
+
+        return False
+
+    def _parent_window(self):
+        for window in Gtk.Window.list_toplevels():
+            if window.get_visible():
+                return window
+
+        return None
 
     def _hdl_images_rotated(self, degrees: float, height: int, width: int) -> None:
         """Move the regions of interest into the new coordinate frame.

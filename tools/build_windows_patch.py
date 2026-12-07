@@ -33,6 +33,7 @@ MODULES = [
     'opendrop/app/ift/services/features.py',
     'opendrop/app/ift/services/quantities.py',
     'opendrop/app/ift/services/session.py',
+    'opendrop/app/ift/services/persistence.py',
     'opendrop/app/ift/ift_experiment.py',
     'opendrop/app/ift/report/report.py',
     'opendrop/app/ift/physical_parameters/physical_parameters.py',

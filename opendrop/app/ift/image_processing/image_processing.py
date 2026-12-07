@@ -98,6 +98,14 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
         ).create()
         self._image_processor_component.view_rep.show()
 
+        # Session buttons live in the adjustment bar; the work they save belongs
+        # to this experiment.
+        self._service.rotation.set_session_actions(
+            save=self._service.save_session,
+            open=lambda: self._service.open_session(),
+            update=self._service.update_and_restart,
+        )
+
         self.host.add(self._image_processor_component.view_rep)
 
     def destroy(self, *_) -> None:
