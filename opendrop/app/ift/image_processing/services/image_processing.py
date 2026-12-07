@@ -125,10 +125,6 @@ class IFTImageProcessingModel:
             in_clip=region_clip,
         )
 
-        # Every box drawn with the exclude tool is added to the list; a click
-        # without dragging (a degenerate box) clears the list for this image.
-        self.exclude_region_plugin.bn_region.on_changed.connect(self._hdl_exclude_drawn)
-
         self.preview_plugin = IFTPreviewPluginModel(
             image_acquisition=image_acquisition,
             features_params_factory=features_params_factory,
@@ -147,26 +143,6 @@ class IFTImageProcessingModel:
             features_params_factory,
             physical_params_factory,
         )
-
-    def _hdl_exclude_drawn(self) -> None:
-        from opendrop.utility.diagnostics import log
-
-        region = self.exclude_region_plugin.bn_region.get()
-        if region is None:
-            return
-
-        if region.w < 3 or region.h < 3:
-            self._features_params_factory.clear_exclude_regions()
-            log('excluir: áreas limpas nesta imagem')
-            return
-
-        existing = self._features_params_factory.exclude_regions_for_current()
-        box = (int(region.x0), int(region.y0), int(region.x1), int(region.y1))
-        if any((int(b.x0), int(b.y0), int(b.x1), int(b.y1)) == box for b in existing):
-            return  # already known (per-image switch restored it)
-
-        self._features_params_factory.add_exclude_region(region)
-        log('excluir: {} área(s) nesta imagem'.format(len(existing) + 1))
 
     def _session_service(self):
         """The running experiment's session, resolved lazily."""
