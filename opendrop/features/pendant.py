@@ -239,61 +239,67 @@ def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.n
 
 
 def _segment_drop_contour(gray: np.ndarray) -> Optional[np.ndarray]:
-    """Outline of the drop found by segmenting the image into two intensities.
+    """Outline of the drop, taken as the region that differs from the background.
 
-    Otsu splits the region into "drop" and "everything else"; the largest blob
-    that does not run into the edge of the box is taken as the drop. This is
-    stable across illumination changes, unlike a fixed gradient threshold.
+    The background level comes from a ring around the box; Otsu then separates
+    "differs from the background" from "is the background". A bright specular
+    highlight inside the drop differs from the background as well, so it lands in
+    the same blob as the drop instead of being mistaken for it — the failure mode
+    of splitting the image into "dark" and "bright", where a three-level image
+    (background, drop, highlight) gets grouped wrong.
     """
     if gray.size == 0:
         return None
 
-    blur = cv2.GaussianBlur(gray, ksize=(9, 9), sigmaX=0)
-
-    _, dark = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    bright = cv2.bitwise_not(dark)
-
-    kernel = np.ones((5, 5), np.uint8)
-
-    best_points = None
-    best_score = 0.0
-
     height, width = gray.shape[:2]
 
-    # The drop may be the dark class (usual) or the bright one (inverted optics).
-    for mask in (dark, bright):
-        cleaned = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel)
+    border_pixels = np.concatenate((
+        gray[:3].ravel(), gray[-3:].ravel(),
+        gray[:, :3].ravel(), gray[:, -3:].ravel(),
+    ))
+    if border_pixels.size == 0:
+        return None
 
-        contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-        if not contours:
-            continue
+    border_level = float(np.median(border_pixels))
 
-        contour = max(contours, key=cv2.contourArea)
-        area = cv2.contourArea(contour)
-        if area < 0.03 * gray.size:
-            continue
+    difference = np.abs(gray.astype(np.float32) - border_level)
+    if difference.max() <= 4:
+        return None
 
-        points = contour[:, 0, :].T
+    scaled = np.clip(difference / difference.max() * 255.0, 0, 255).astype(np.uint8)
+    scaled = cv2.GaussianBlur(scaled, ksize=(9, 9), sigmaX=0)
 
-        # The background is a blob too — and a big one. It runs along all four
-        # edges of the box, so a blob touching the sides or the bottom is not the
-        # drop. The top is allowed: that is where the drop hangs from the neck.
-        touches_sides_or_bottom = bool(
-            points[0].min() <= 2 or points[0].max() >= width - 3
-            or points[1].max() >= height - 3
-        )
-        if touches_sides_or_bottom:
-            continue
+    _, mask = cv2.threshold(scaled, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
-        if area > 0.8 * gray.size:
-            continue
+    kernel = np.ones((5, 5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
 
-        if area > best_score:
-            best_score = area
-            best_points = points.astype(int)
+    # Anything the background can reach is still background (a gradient or
+    # vignetting inside the box would otherwise come along); the rest is the drop.
+    flood_mask = np.zeros((height + 2, width + 2), np.uint8)
+    for seed in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
+        if mask[seed[1], seed[0]] == 255:
+            cv2.floodFill(mask, flood_mask, seed, 0)
 
-    return best_points
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return None
+
+    contour = max(contours, key=cv2.contourArea)
+    area = cv2.contourArea(contour)
+    if area < 0.03 * gray.size or area > 0.9 * gray.size:
+        return None
+
+    points = contour[:, 0, :].T
+
+    # Running into the sides or the bottom means the box is cutting the drop;
+    # leave that to the gradient detector and its warning.
+    if (points[0].min() <= 2 or points[0].max() >= width - 3
+            or points[1].max() >= height - 3):
+        return None
+
+    return points.astype(int)
 
 
 def _largest_connected_component(gray: np.ndarray) -> np.ndarray:
