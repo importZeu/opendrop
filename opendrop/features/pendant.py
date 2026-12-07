@@ -52,6 +52,7 @@ def _expand_needle_region(region: Rect2[int], image_shape) -> Rect2[int]:
     y0, y1 = int(region.y0), int(region.y1)
     x0, x1 = int(region.x0), int(region.x1)
 
+    # Height first: the fit needs a run of rows.
     rows = y1 - y0 + 1
     target_rows = max(60, int(1.5 * rows))
 
@@ -60,7 +61,15 @@ def _expand_needle_region(region: Rect2[int], image_shape) -> Rect2[int]:
         y0 -= extra // 2
         y1 += extra - extra // 2
 
-    pad_x = max(10, int(0.75 * (x1 - x0)))
+    # Width matters more, and this is what was failing: a box 65 px wide on a
+    # needle 175 px wide contains only one of its two edges, so the fit has
+    # nothing to measure. The crop grows to at least three times the drawn width
+    # (and 240 px), which is enough for the shaft plus the background on both
+    # sides; the fit itself then finds the edges inside that crop.
+    drawn_width = x1 - x0
+    target_width = max(240, int(3 * drawn_width))
+    pad_x = max(10, (target_width - drawn_width) // 2)
+
     x0 -= pad_x
     x1 += pad_x
 
