@@ -269,14 +269,28 @@ class PendantAnalysisJob:
         pixel_scale = physical_params.pixel_scale or np.nan
         gravity = physical_params.gravity
 
-        bond = result.bond
+        radius_px = result.radius
+        bond = float(result.bond)
+
+        # A pendant drop of this size sits around bond 0.05-1; outside that the
+        # optimiser has collapsed to "no gravity" (a sphere) or run off to a
+        # straight line, and every number derived from it would be garbage.
+        # Better to show nothing than a tension of 6000 mN/m.
+        if not np.isfinite(bond) or bond < 0.02 or bond > 2.0 or radius_px <= 0:
+            log('job: ajuste rejeitado (bond={}, raio_px={})'.format(bond, radius_px))
+            for bindable in (self.bn_bond_number, self.bn_apex_radius,
+                             self.bn_surface_area, self.bn_volume,
+                             self.bn_interfacial_tension, self.bn_worthington):
+                bindable.set(np.nan)
+            self.bn_status.set(self.Status.FINISHED)
+            return
+
         apex_x = result.apex_x
         apex_y = result.apex_y
         rotation = result.rotation
         residuals = result.residuals
         closest = result.closest
         arclengths = result.arclengths
-        radius_px = result.radius
         surface_area_px = result.surface_area
         volume_px = result.volume
 
@@ -417,16 +431,17 @@ class PendantAnalysisJob:
 
 
 def _trim_to_shoulder(points: np.ndarray) -> np.ndarray:
-    """Keep the part of the contour a pendant-drop profile can describe.
+    """Drop the neck (and whatever the box cut above it) from the profile.
 
-    The fit starts at the apex and runs up both flanks; the neck, the needle and
-    whatever the box cut across the top are *not* part of that profile. Handing
-    them to the optimiser drags it to a solution that cannot match them — the
-    symptom is a bond number around 20 and a nearly straight magenta line
-    instead of a drop.
+    The fit describes a pendant drop from its apex up both flanks. The neck — the
+    narrow part where the drop hangs from the needle — is not part of that
+    profile, and neither is the closure of a contour that the box cut across the
+    top; including them drags the optimiser to a straight line with bond ~20.
 
-    So the points kept are those from the apex up to just above the widest row
-    (the equator), which is where the profile is still single-valued.
+    Trimming at the widest row instead is worse: the bottom cap alone is matched
+    almost perfectly by a sphere, so the bond number collapses to ~0 and the
+    interfacial tension explodes. So the cut is only made when there really is a
+    narrow neck above the equator, and then it is placed just below it.
     """
     x, y = points
 
@@ -434,26 +449,34 @@ def _trim_to_shoulder(points: np.ndarray) -> np.ndarray:
         return points
 
     rows = np.round(y).astype(np.int64)
-
-    widest_row = None
-    widest_width = -1.0
+    widths = {}
 
     for row in np.unique(rows):
-        selected = rows == row
-        width = float(np.ptp(x[selected]))
-        if width > widest_width:
-            widest_width = width
-            widest_row = row
+        widths[int(row)] = float(np.ptp(x[rows == row]))
 
-    if widest_row is None or widest_width <= 0:
+    if not widths:
         return points
 
-    span = float(y.max() - widest_row)
-    cutoff = widest_row - 0.10 * span
+    widest_row = max(widths, key=widths.get)
+    widest_width = widths[widest_row]
 
+    if widest_width <= 0:
+        return points
+
+    above = [(row, width) for row, width in widths.items() if row < widest_row]
+    if not above:
+        return points
+
+    neck_row, neck_width = min(above, key=lambda item: item[1])
+
+    # Only a genuine neck is removed — a narrow band well above the widest part.
+    if neck_width > 0.6 * widest_width:
+        return points
+
+    cutoff = neck_row + 0.05 * float(y.max() - neck_row)
     keep = y >= cutoff
 
-    if keep.sum() < 20:
+    if keep.sum() < 0.5 * x.size:
         return points
 
     return np.array([x[keep], y[keep]])
