@@ -30,7 +30,7 @@ from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.app.ift.services.features import PendantFeaturesService
 from typing import Optional
 import math
-from gi.repository import GObject, Gtk
+from gi.repository import GObject, GLib, Gtk
 from injector import inject
 
 from opendrop.appfw import component, Presenter
@@ -146,6 +146,9 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         self._form.set_pixel_scale_for_all(pixel_per_m)
         log('pixel scale do campo aplicado a todas as imagens: {:.2f} px/mm'.format(
             pixel_per_m / 1000.0))
+        self._show_confirmation(
+            'Pixel scale {:.2f} px/mm\naplicado a todas as imagens'.format(pixel_per_m / 1000.0),
+            getattr(self, '_apply_all_button', None))
         return True
 
     def _show_pixel_scale_missing(self) -> None:
@@ -182,7 +185,34 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         # Stored in pixels per metre.
         self._form.pixel_scale = (needle_px / needle_mm) * 1000.0
 
+        self._show_confirmation(
+            'Pixel scale = {:.2f} px/mm\n(agulha {:.1f} px ÷ {:.3f} mm)'.format(
+                needle_px / needle_mm, float(needle_px), float(needle_mm)))
+
         return True
+
+    def _show_confirmation(self, text: str, widget=None) -> None:
+        """Small box next to the button confirming what was just applied."""
+        try:
+            anchor = widget if widget is not None else self._needle_button
+            popover = Gtk.Popover(relative_to=anchor)
+            label = Gtk.Label(label=text, margin=10)
+            popover.add(label)
+            popover.set_position(Gtk.PositionType.TOP)
+            popover.show_all()
+            popover.popup()
+
+            def hide():
+                try:
+                    popover.popdown()
+                except Exception:
+                    pass
+                return False
+
+            GLib.timeout_add(2600, hide)
+        except Exception:
+            from opendrop.utility.diagnostics import log_exception
+            log_exception('parâmetros: falha ao confirmar a ação')
 
     def _show_needle_missing(self) -> None:
 

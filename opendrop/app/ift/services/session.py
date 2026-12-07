@@ -91,11 +91,19 @@ class IFTSession(GObject.Object):
 
         super().__init__()
 
+        #: Name given by the user when saving; shown in the preparation header.
+        self.session_name = None
+
         self._image_acquisition.use_acquirer_type(AcquirerType.LOCAL_STORAGE)
 
         #: Making the session reachable without injecting it into every page
         #: (an unsatisfied injection there took the whole page down).
         _active_sessions.append(self)
+
+    def set_session_name(self, name) -> None:
+        """Name this session (used in the file name and in the header)."""
+        text = (name or '').strip()
+        self.session_name = text or None
 
     @GObject.Property(flags=GObject.ParamFlags.READABLE | GObject.ParamFlags.EXPLICIT_NOTIFY)
     def analyses(self) -> Sequence[PendantAnalysisJob]:
@@ -126,7 +134,7 @@ class IFTSession(GObject.Object):
         acquirer = self._image_acquisition.bn_acquirer.get()
 
         state = {
-            'name': 'ift',
+            'name': self.session_name or 'ift',
             'images': [],
             'features': self._features_params_factory.export_state(),
             'physical': {},
@@ -182,6 +190,13 @@ class IFTSession(GObject.Object):
     def apply_state(self, state: dict) -> None:
         """Reload the images and put back the adjustments and the boxes."""
         from opendrop.utility.diagnostics import log, log_exception
+
+        # The name travels with the session, so reopening it shows which work
+        # is on screen.
+        try:
+            self.set_session_name(state.get('name'))
+        except Exception:
+            pass
 
         acquirer = self._image_acquisition.bn_acquirer.get()
         images = [path for path in (state.get('images') or []) if os.path.isfile(path)]

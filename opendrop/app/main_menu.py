@@ -8,7 +8,7 @@ from opendrop.appfw import Presenter, component, install
 )
 class MainMenuPresenter(Presenter):
     FORK_NAME = 'OpenDrop InkBoat'
-    FORK_VERSION = '3.7.0'
+    FORK_VERSION = '3.7.1'
     #: Date of this build, written dd.mm.yy.
     FORK_DATE = '07.12.26'
     #: Short commit this build was compiled from — the label that tells one

@@ -151,8 +151,13 @@ class IFTImageProcessingModel:
 
     # Sessions -----------------------------------------------------------
 
-    def save_session(self) -> Optional[str]:
-        """Write the current work (images, boxes, adjustments) to a file."""
+    def save_session(self, ask_name: bool = True) -> Optional[str]:
+        """Write the current work (images, boxes, adjustments) to a file.
+
+        Asks for a name first: the name goes into the file name and is shown on
+        the preparation header, so a folder of sessions can be told apart. The
+        Update button saves without asking.
+        """
         from opendrop.app.ift.services import persistence
         from opendrop.utility.diagnostics import log, log_exception
 
@@ -161,13 +166,75 @@ class IFTImageProcessingModel:
             log('sessão: nenhuma sessão ativa para salvar')
             return None
 
+        if ask_name:
+            name = self._ask_session_name(getattr(session, 'session_name', None))
+            if name is None:
+                log('sessão: salvamento cancelado')
+                return None
+            session.set_session_name(name)
+
         try:
             path = persistence.save(session.capture_state())
             log('sessão salva: {}'.format(path))
+            self._refresh_session_header()
             return path
         except Exception:
             log_exception('sessão: falha ao salvar')
             return None
+
+    def _ask_session_name(self, current: Optional[str]) -> Optional[str]:
+        """Ask for the session's name; ``None`` if the user cancels."""
+        import datetime
+
+        dialog = Gtk.Dialog(title='Nome da sessão', parent=self._parent_window(), modal=True)
+        dialog.add_buttons('Cancelar', Gtk.ResponseType.CANCEL,
+                           'Salvar', Gtk.ResponseType.ACCEPT)
+
+        box = dialog.get_content_area()
+        box.add(Gtk.Label(
+            label='Dê um nome para esta sessão (ex.: esmalte 07/12, nanquim 25/11).',
+            xalign=0, margin=12,
+        ))
+
+        entry = Gtk.Entry(text=current or datetime.datetime.now().strftime('%d/%m %H:%M'))
+        entry.set_activates_default(True)
+        entry.set_margin_left(12)
+        entry.set_margin_right(12)
+        entry.set_margin_bottom(12)
+        box.add(entry)
+
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        dialog.show_all()
+        entry.grab_focus()
+        entry.select_region(0, -1)
+
+        response = dialog.run()
+        text = entry.get_text()
+        dialog.destroy()
+
+        if response != Gtk.ResponseType.ACCEPT:
+            return None
+
+        return text.strip() or None
+
+    def _refresh_session_header(self) -> None:
+        """Show the session's name on the image label and in the window title."""
+        try:
+            session = self._session_service()
+            name = getattr(session, 'session_name', None) if session is not None else None
+
+            rotation = getattr(self, 'rotation', None)
+            if rotation is not None:
+                rotation.set_session_name(name)
+
+            window = self._parent_window()
+            if window is not None and name:
+                title = window.get_title() or ''
+                if 'sessão:' not in title:
+                    window.set_title('{}  —  sessão: {}'.format(title, name))
+        except Exception:
+            from opendrop.utility.diagnostics import log_exception
+            log_exception('sessão: falha ao mostrar o nome no cabeçalho')
 
     def open_session(self) -> None:
         """Let the user pick a saved session; double-click opens it."""
@@ -237,6 +304,11 @@ class IFTImageProcessingModel:
             return
 
         session.apply_state(state)
+
+        try:
+            self._refresh_session_header()
+        except Exception:
+            pass
 
         index = int(state.get('current_index') or 0)
         controller = self.preview_plugin.bn_acquirer_controller.get()

@@ -104,6 +104,9 @@ class ImageRotationModel:
         # When on, the contrast buttons change only the image on screen.
         self._contrast_scope_one = False
 
+        #: Name of the session being edited, shown with the file name on screen.
+        self._session_name = ''
+
         # Actions the host experiment can plug in (sessions live there).
         self._on_save_session = None  # type: Optional[Callable[[], None]]
         self._on_open_session = None  # type: Optional[Callable[[], None]]
@@ -237,7 +240,18 @@ class ImageRotationModel:
         if not paths or index is None or index < 0 or index >= total:
             return ''
 
-        return '{}/{} — {}'.format(index + 1, total, os.path.basename(str(paths[index])))
+        name = '{}/{} — {}'.format(index + 1, total, os.path.basename(str(paths[index])))
+
+        # The session name goes first, so "which work is this?" answers itself.
+        if self._session_name:
+            return '{}  ·  {}'.format(self._session_name, name)
+
+        return name
+
+    def set_session_name(self, name: Optional[str]) -> None:
+        """Show the session's name next to the file name on the image."""
+        self._session_name = (name or '').strip()
+        self.bn_image_name.poke()
 
     def rotate(self, quarters: int) -> None:
         """Rotate the loaded images clockwise by ``quarters`` quarter turns."""
