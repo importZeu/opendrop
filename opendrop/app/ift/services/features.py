@@ -322,7 +322,17 @@ class PendantFeaturesService:
         return fut
 
     def _hdl_extract_done(self, fut: asyncio.Future) -> None:
-        if fut.cancelled() or fut.exception() is not None:
+        from opendrop.utility.diagnostics import log
+
+        if fut.cancelled():
+            log('features: extracao cancelada')
+            return
+
+        error = fut.exception()
+        if error is not None:
+            # Silence here is what made the analysis sit at 0% with no message:
+            # the job waits for features that never arrive.
+            log('features: extracao falhou: {!r}'.format(error))
             return
 
         features = fut.result()

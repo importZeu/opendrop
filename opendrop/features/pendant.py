@@ -127,12 +127,23 @@ def extract_pendant_features(
         image,
         drop_region: Optional[Rect2[int]] = None,
         needle_region: Optional[Rect2[int]] = None,
+        exclude_region: Optional[Rect2[int]] = None,
         *,
         thresh1: float = 80.0,
         thresh2: float = 160.0,
         labels: bool = False,
 ) -> PendantFeatures:
     from opendrop.fit import needle_fit
+
+    # The user can paint out a region (a reflection inside the drop, for example)
+    # and it must not take part in the contour search.
+    if exclude_region is not None:
+        image = np.array(image, copy=True)
+        y0 = max(0, int(exclude_region.y0))
+        y1 = min(image.shape[0], int(exclude_region.y1) + 1)
+        x0 = max(0, int(exclude_region.x0))
+        x1 = min(image.shape[1], int(exclude_region.x1) + 1)
+        image[y0:y1, x0:x1] = int(np.median(image))
 
     if drop_region is not None:
         drop_image = image[drop_region.y0:drop_region.y1+1, drop_region.x0:drop_region.x1+1]
