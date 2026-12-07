@@ -40,7 +40,6 @@ from opendrop.app.ift.services.features import (
     PendantFeaturesService,
 )
 from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
-from opendrop.app.ift.services.session import IFTSession
 from opendrop.utility.bindable import AccessorBindable, VariableBindable
 from opendrop.utility.bindable.gextension import GObjectPropertyBindable
 from opendrop.utility.rotation import rotate_rect_by_angle, zoom_rect
@@ -60,12 +59,12 @@ class IFTImageProcessingModel:
             features_params_factory: PendantFeaturesParamsFactory,
             features_service: PendantFeaturesService,
             physical_params_factory: PendantPhysicalParamsFactory,
-            session: 'IFTSession',
+            session=None,
     ) -> None:
         self._image_acquisition = image_acquisition
         self._features_params_factory = features_params_factory
         self._physical_params_factory = physical_params_factory
-        self._session = session
+        del session  # resolved lazily; see _session()
 
         self.bn_active_tool = VariableBindable(ToolID.DROP_REGION)
 
@@ -106,6 +105,11 @@ class IFTImageProcessingModel:
         # If the program was restarted with the Update button, reopen that work.
         GLib.idle_add(self.restore_pending_session)
 
+    def _session_service(self):
+        """The running experiment's session, resolved lazily."""
+        from opendrop.app.ift.services.session import get_active_session
+        return get_active_session()
+
     # Sessions -----------------------------------------------------------
 
     def save_session(self) -> Optional[str]:
@@ -113,8 +117,13 @@ class IFTImageProcessingModel:
         from opendrop.app.ift.services import persistence
         from opendrop.utility.diagnostics import log, log_exception
 
+        session = self._session_service()
+        if session is None:
+            log('sessão: nenhuma sessão ativa para salvar')
+            return None
+
         try:
-            path = persistence.save(self._session.capture_state())
+            path = persistence.save(session.capture_state())
             log('sessão salva: {}'.format(path))
             return path
         except Exception:
@@ -181,7 +190,14 @@ class IFTImageProcessingModel:
 
     def apply_session(self, state: dict) -> None:
         """Put a saved session back into the running program."""
-        self._session.apply_state(state)
+        from opendrop.utility.diagnostics import log
+
+        session = self._session_service()
+        if session is None:
+            log('sessão: nenhuma sessão ativa para restaurar')
+            return
+
+        session.apply_state(state)
 
         index = int(state.get('current_index') or 0)
         controller = self.preview_plugin.bn_acquirer_controller.get()
@@ -201,7 +217,11 @@ class IFTImageProcessingModel:
         from opendrop.utility.diagnostics import log_exception
 
         try:
-            persistence.request_restore(self._session.capture_state())
+            session = self._session_service()
+            if session is not None:
+                persistence.request_restore(session.capture_state())
+            else:
+                persistence.request_restore({})
         except Exception:
             log_exception('update: falha ao salvar a sessão')
 

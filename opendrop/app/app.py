@@ -37,6 +37,34 @@ from opendrop.appfw import ComponentFactory
 from opendrop.vendor import aioglib
 
 
+def _install_error_log() -> None:
+    """Report uncaught exceptions in a file — the frozen build has no console."""
+    import os
+    import sys
+    import tempfile
+    import traceback
+
+    path = os.path.join(
+        os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(),
+        'opendrop-error.log',
+    )
+
+    def hook(exc_type, exc_value, exc_tb) -> None:
+        try:
+            with open(path, 'a', encoding='utf-8') as fp:
+                fp.write('\n=== uncaught exception ===\n')
+                traceback.print_exception(exc_type, exc_value, exc_tb, file=fp)
+        except Exception:
+            pass
+
+        sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+    sys.excepthook = hook
+
+
+_install_error_log()
+
+
 class OpendropApplication(Gtk.Application):
     application_id = 'jdber1.opendrop'
     resource_base_path = None

@@ -17,6 +17,7 @@ MODULES = [
     'opendrop/app/common/image_acquisition/configurator/local_storage/component.py',
     'opendrop/widgets/file_chooser_button.py',
     'opendrop/__main__.py',
+    'opendrop/app/app.py',
     'opendrop/utility/diagnostics.py',
     'opendrop/features/pendant.py',
     'opendrop/app/ift/ift_experiment.py',

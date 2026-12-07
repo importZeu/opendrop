@@ -43,6 +43,14 @@ from .quantities import PendantPhysicalParamsFactory
 from .younglaplace import YoungLaplaceFitService
 
 
+_active_sessions = []  # type: list
+
+
+def get_active_session():
+    """The session of the running experiment, if one has been created."""
+    return _active_sessions[-1] if _active_sessions else None
+
+
 class IFTSessionModule(Module):
     def configure(self, binder: Binder):
         binder.bind(ImageAcquisitionService, scope=singleton)
@@ -84,6 +92,10 @@ class IFTSession(GObject.Object):
         super().__init__()
 
         self._image_acquisition.use_acquirer_type(AcquirerType.LOCAL_STORAGE)
+
+        #: Making the session reachable without injecting it into every page
+        #: (an unsatisfied injection there took the whole page down).
+        _active_sessions.append(self)
 
     @GObject.Property(flags=GObject.ParamFlags.READABLE | GObject.ParamFlags.EXPLICIT_NOTIFY)
     def analyses(self) -> Sequence[PendantAnalysisJob]:
