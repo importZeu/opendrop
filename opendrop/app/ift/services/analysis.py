@@ -378,7 +378,21 @@ class PendantAnalysisJob:
         self.bn_rotation.set(rotation)
         self.bn_residuals.set(residuals)
         self.bn_arclengths.set(arclengths)
-        self.bn_drop_profile_fit.set(closest.T[np.argsort(arclengths)])
+        # Draw the fitted profile as one open path: down one flank, around the
+        # apex, back up the other. Leaving it in arclength order made the
+        # polyline jump from the end of one flank to the start of the other, and
+        # that chord across the top was the ugly straight line on screen.
+        profile = closest.T
+        axis_x = float(np.median(profile[:, 0]))
+        left = profile[profile[:, 0] <= axis_x]
+        right = profile[profile[:, 0] > axis_x]
+
+        ordered = np.vstack([
+            left[np.argsort(left[:, 1])],
+            right[np.argsort(right[:, 1])][::-1],
+        ]) if left.size and right.size else profile[np.argsort(arclengths)]
+
+        self.bn_drop_profile_fit.set(ordered)
 
         self.bn_apex_radius.set(radius)
         self.bn_surface_area.set(surface_area)
