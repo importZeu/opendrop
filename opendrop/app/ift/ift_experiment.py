@@ -96,13 +96,19 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         )
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, margin=4)
-        box.pack_start(Gtk.Button(label='Sessions...', tooltip_text='Open a saved session (double-click it)',
-                                  clicked=lambda *_: open_session_dialog_now()), False, False, 0)
-        box.pack_start(Gtk.Button(label='Save session', tooltip_text='Save the images, the boxes, the zoom, '
-                                                                    'the contrast and the angle',
-                                  clicked=lambda *_: save_session_now()), False, False, 0)
-        box.pack_start(Gtk.Button(label='Update', tooltip_text='Save, restart and come back to this session',
-                                  clicked=lambda *_: update_and_restart_now()), False, False, 0)
+
+        def add_button(label: str, tooltip: str, callback) -> None:
+            button = Gtk.Button(label=label)
+            button.set_tooltip_text(tooltip)
+            button.connect('clicked', callback)
+            box.pack_start(button, False, False, 0)
+
+        add_button('Sessions...', 'Open a saved session (double-click it)',
+                   lambda *_: open_session_dialog_now())
+        add_button('Save session', 'Save the images, the boxes, the zoom, the contrast and the angle',
+                   lambda *_: save_session_now())
+        add_button('Update', 'Save, restart and come back to this session',
+                   lambda *_: update_and_restart_now())
 
         footer.pack_start(box, False, False, 0)
         box.show_all()

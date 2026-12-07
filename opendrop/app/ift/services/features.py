@@ -112,7 +112,6 @@ class PendantFeaturesParamsFactory(GObject.Object):
         self.drop_region = drop_region
         self.needle_region = needle_region
         self.exclude_region = exclude_region
-        self.exclude_regions = tuple(exclude_regions or ())
 
         from opendrop.utility.diagnostics import log
         log('regiões: índice {} -> gota={} agulha={} excluir={}'.format(
@@ -323,7 +322,7 @@ class PendantFeaturesParams:
         self.needle_region = needle_region
         self.drop_region = drop_region
         self.exclude_region = exclude_region
-
+        self.exclude_regions = tuple(exclude_regions or ())
 
 class PendantFeaturesService:
     @inject
