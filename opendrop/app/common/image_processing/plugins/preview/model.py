@@ -94,6 +94,9 @@ class ImageSequenceAcquirerController(AcquirerController):
         else:
             self._showing_image_index = min(max(previous_index, 0), max(num_images - 1, 0))
 
+        if self._showing_image_index != previous_index:
+            self.bn_showing_image_index.poke()
+
         self._update_showing_image()
 
     def _update_image_registry(self) -> None:
@@ -213,6 +216,8 @@ class ImageSequenceAcquirerController(AcquirerController):
 
         idx = clamp(idx, 0, self.bn_num_images.get() - 1)
         self._showing_image_index = idx
+        # Notify observers (the per-image regions follow this), then render.
+        self.bn_showing_image_index.poke()
         self._publish_current_index()
         self._update_showing_image()
 
