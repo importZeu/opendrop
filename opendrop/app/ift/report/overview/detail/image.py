@@ -120,7 +120,16 @@ class IFTReportOverviewImagePresenter(Presenter[Gtk.Bin]):
         if status is not PendantAnalysisJob.Status.FINISHED:
             self.drop_fit_artist.props.polyline = None
         else:
-            fit = self._analysis.bn_drop_profile_fit.get().copy()
+            fit = self._analysis.bn_drop_profile_fit.get()
+
+            # No profile when the fit did not run: drawing must cope with that,
+            # otherwise it raises while the row is being updated and the whole
+            # table keeps showing nan.
+            if fit is None:
+                self.drop_fit_artist.props.polyline = None
+                return
+
+            fit = fit.copy()
             if drop_region is not None:
                 fit -= drop_region.position
             self.drop_fit_artist.props.polyline = fit
