@@ -187,6 +187,12 @@ class PendantAnalysisJob:
         self.bn_canny_max.set(features_params.thresh2)
         self.bn_canny_min.set(features_params.thresh1)
 
+        from opendrop.utility.diagnostics import log
+        log('job: drop_region={} needle_region={} thresh=({}, {})'.format(
+            features_params.drop_region, features_params.needle_region,
+            features_params.thresh1, features_params.thresh2,
+        ))
+
         self._features = self._features_service.extract(image, features_params)
         self._features.add_done_callback(self._features_done)
 
@@ -208,6 +214,15 @@ class PendantAnalysisJob:
 
         self.bn_drop_profile_extract.set(features.drop_points.T)
         self.bn_needle_width_px.set(features.needle_diameter)
+
+        from opendrop.utility.diagnostics import log
+        try:
+            pts = features.drop_points
+            log('job: {} pontos de contorno, x=[{:.1f},{:.1f}] y=[{:.1f},{:.1f}]'.format(
+                len(pts), pts[:, 0].min(), pts[:, 0].max(), pts[:, 1].min(), pts[:, 1].max(),
+            ))
+        except Exception:
+            log('job: não consegui resumir o contorno')
 
         self._ylfit = self._ylfit_service.fit(features.drop_points)
         self._ylfit.add_done_callback(self._ylfit_done)
@@ -247,6 +262,19 @@ class PendantAnalysisJob:
         rotation = (rotation + np.pi/2) % np.pi - np.pi/2
 
         needle_diameter_px = self.bn_needle_width_px.get()
+
+        from opendrop.utility.diagnostics import log
+        log('job: needle_px={} pixel_scale={} bond={} radius_px={}'.format(
+            needle_diameter_px, pixel_scale, result.bond, radius_px,
+        ))
+
+        # A needle width that is not a plausible number of pixels is worse than
+        # no calibration at all: it multiplies every result by a garbage factor.
+        if needle_diameter_px is not None and (
+                not np.isfinite(needle_diameter_px) or needle_diameter_px < 2):
+            log('job: needle_px inválido ({}), ignorando'.format(needle_diameter_px))
+            needle_diameter_px = None
+
         if needle_diameter_px is not None or np.isfinite(pixel_scale):
             if np.isfinite(pixel_scale):
                 px_size = 1/pixel_scale
