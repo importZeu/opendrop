@@ -244,7 +244,14 @@ class PendantAnalysisJob:
 
         self._used_drop_points = features.drop_points
 
-        self._ylfit = self._ylfit_service.fit(features.drop_points)
+        fit_points = _clean_contour(features.drop_points)
+        try:
+            log('contorno para o ajuste: {} de {} pontos'.format(
+                fit_points.shape[1], features.drop_points.shape[1]))
+        except Exception:
+            pass
+
+        self._ylfit = self._ylfit_service.fit(fit_points)
         self._ylfit.add_done_callback(self._ylfit_done)
 
         self.bn_status.set(self.Status.FITTING)
@@ -466,3 +473,64 @@ def _trim_to_shoulder(points: np.ndarray) -> np.ndarray:
         return points
 
     return np.array([x[keep], y[keep]])
+
+
+def _clean_contour(points: np.ndarray) -> np.ndarray:
+    """Keep only the outer silhouette of the drop, row by row.
+
+    The edge detector also finds edges *inside* the drop — a specular reflection,
+    a bubble, the needle shadow — and those extra points are what make the
+    Young-Laplace fit give up (``Parameter estimation failed``) or converge to a
+    nonsense shape. For every row of the box, only the leftmost and the rightmost
+    edge point can belong to the outline, so everything in between is dropped.
+
+    Rows that belong to the neck (much narrower than the widest row, above it)
+    are dropped as well: they are not part of the profile between apex and
+    equator.
+    """
+    x = np.asarray(points[0], dtype=float)
+    y = np.asarray(points[1], dtype=float)
+
+    if x.size < 10:
+        return points
+
+    rows = np.round(y).astype(np.int64)
+
+    outline_x = []
+    outline_y = []
+
+    widths = {}
+
+    for row in np.unique(rows):
+        selected = rows == row
+        row_x = x[selected]
+        left = float(row_x.min())
+        right = float(row_x.max())
+
+        widths[int(row)] = right - left
+
+        outline_x.extend((left, right))
+        outline_y.extend((float(row), float(row)))
+
+    if not widths:
+        return points
+
+    widest_row = max(widths, key=widths.get)
+    widest_width = widths[widest_row]
+
+    cleaned_x = []
+    cleaned_y = []
+
+    for px, py in zip(outline_x, outline_y):
+        row = int(py)
+        if row < widest_row and widths.get(row, widest_width) < 0.5 * widest_width:
+            continue  # neck
+        cleaned_x.append(px)
+        cleaned_y.append(py)
+
+    cleaned = np.array([cleaned_x, cleaned_y])
+
+    if cleaned.shape[1] < 20:
+        return points
+
+    return cleaned
