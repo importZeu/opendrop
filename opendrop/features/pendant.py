@@ -28,6 +28,9 @@ class PendantFeatures(NamedTuple):
 
     needle_rect: Optional[RotatedRect] = None
     needle_diameter: Optional[float] = None
+    # Which measurement produced ``needle_diameter``: 'medicao' (direct, over the
+    # whole row band), 'ajuste' (edge fit) or 'caixa' (width inside the crop).
+    needle_source: Optional[str] = None
 
     def __eq__(self, other: 'PendantFeatures') -> bool:
         if not isinstance(other, PendantFeatures):
@@ -80,6 +83,96 @@ def _expand_needle_region(region: Rect2[int], image_shape) -> Rect2[int]:
 
     return Rect2(x0=x0, y0=y0, x1=x1, y1=y1)
 
+
+
+def _measure_needle_diameter(gray, region):
+    """Measure the width of the needle shaft across the whole row band.
+
+    The crop handed to the edge fit is only as wide as the box drawn by the
+    user (grown a little), and on these photographs the shaft is wider than
+    that box: the measured "diameter" then follows the halo around the needle,
+    or fills the crop, giving 230-790 px for a shaft of 56 px and pixel scales
+    in the thousands. The row band is therefore profiled over the full width of
+    the image, where both edges of the shaft are always inside the measured
+    line, and the dark run that crosses the middle of the box is the needle.
+
+    Returns ``(width_px, left, right, y0, y1)``, or ``None`` when the band has
+    no consistent dark run.
+    """
+    try:
+        height, width = gray.shape[:2]
+
+        y0 = max(0, int(region.y0))
+        y1 = min(height - 1, int(region.y1))
+        if y1 - y0 < 4:
+            return None
+
+        band = gray[y0:y1 + 1, :].astype(np.float32)
+        profile = np.median(band, axis=0)
+        profile = cv2.GaussianBlur(
+            profile.reshape(1, -1), ksize=(5, 1), sigmaX=0).ravel()
+
+        background = float(np.percentile(profile, 90))
+        shaft = float(np.percentile(profile, 5))
+        if background - shaft < 10.0:
+            return None
+
+        # Half-way between the background and the darkest level: the edge of a
+        # blurred line sits at 50 % of the step, while an Otsu threshold drifts
+        # into the halo below it and a fraction of the median includes it.
+        threshold = 0.5 * (background + shaft)
+
+        columns = np.nonzero(profile < threshold)[0]
+        if columns.size < 3:
+            return None
+
+        runs = np.split(columns, np.where(np.diff(columns) != 1)[0] + 1)
+        centre = 0.5 * (float(region.x0) + float(region.x1))
+
+        # The box is not always centred on the shaft, so take the nearest run
+        # instead of demanding that the centre itself be dark.
+        def distance(run):
+            return max(run[0] - centre, centre - run[-1], 0.0)
+
+        run = min(runs, key=distance)
+        left, right = int(run[0]), int(run[-1])
+
+        # Widths row by row, restricted to the run found in the profile: a drop
+        # neck or a reflection in the same rows must not join the median.
+        widths = []
+        for row in band < threshold:
+            row_columns = np.nonzero(row)[0]
+            if row_columns.size < 3:
+                continue
+
+            row_runs = np.split(row_columns, np.where(np.diff(row_columns) != 1)[0] + 1)
+            near = [r for r in row_runs if r[-1] >= left - 2 and r[0] <= right + 2]
+            if not near:
+                continue
+
+            row_run = min(near, key=lambda r: abs(
+                0.5 * (r[0] + r[-1]) - 0.5 * (left + right)))
+            widths.append(int(row_run[-1] - row_run[0] + 1))
+
+        if len(widths) < 5:
+            return None
+
+        widths = np.array(widths, dtype=float)
+        median = float(np.median(widths))
+        kept = np.abs(widths - median) <= 0.2 * median
+
+        # Most rows of the band have to agree: the box may catch the pipette
+        # tip or the neck at one end, and that must not move the median.
+        if kept.sum() < max(5, int(0.6 * widths.size)):
+            return None
+
+        width_px = float(np.median(widths[kept]))
+        if not (2.0 <= width_px <= 0.5 * width):
+            return None
+
+        return width_px, left, right, y0, y1
+    except Exception:
+        return None
 
 
 def _measure_shaft_width(crop) -> 'Optional[float]':
@@ -151,6 +244,18 @@ def extract_pendant_features(
         drop_image = None
 
     if needle_region is not None:
+        # Measure the shaft on the *drawn* box, before the crop is expanded: the
+        # measurement profiles the whole row band, so it does not depend on how
+        # wide the box was drawn (see _measure_needle_diameter).
+        drawn_needle_region = needle_region
+
+        if len(image.shape) > 2:
+            needle_gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+        else:
+            needle_gray = image
+
+        measured_needle = _measure_needle_diameter(needle_gray, drawn_needle_region)
+
         # A small box is not enough for the needle fit: it needs a run of rows to
         # fit both edges, plus room on each side for those edges to be inside the
         # crop. Rather than asking the user to draw it bigger (a box 30 px tall
@@ -160,6 +265,8 @@ def extract_pendant_features(
 
         needle_image = image[needle_region.y0:needle_region.y1+1, needle_region.x0:needle_region.x1+1]
     else:
+        drawn_needle_region = None
+        measured_needle = None
         needle_image = None
 
     drop_points = np.empty((2, 0), dtype=int)
@@ -182,10 +289,26 @@ def extract_pendant_features(
     needle_points = np.empty((2, 0), dtype=int)
     needle_rect = None
     needle_diameter = None
+    needle_source = None
 
     if needle_image is not None:
         if len(needle_image.shape) > 2:
             needle_image = cv2.cvtColor(needle_image, cv2.COLOR_RGB2GRAY)
+
+        # The direct measurement is what the pixel scale is derived from, so it
+        # wins over the edge fit, which follows the halo around the shaft when
+        # the crop is narrower than the needle (see _measure_needle_diameter).
+        if measured_needle is not None:
+            needle_diameter, run_left, run_right, run_y0, run_y1 = measured_needle
+            needle_source = 'medicao'
+
+            base = needle_region.position
+            needle_rect = (
+                Vector2(run_left, run_y0) - base,
+                Vector2(run_right, run_y0) - base,
+                Vector2(run_left, run_y1) - base,
+                Vector2(run_right, run_y1) - base,
+            )
 
         blur = cv2.GaussianBlur(needle_image, ksize=(5, 5), sigmaX=0)
         dx = cv2.Scharr(blur, cv2.CV_16S, dx=1, dy=0)
@@ -243,13 +366,15 @@ def extract_pendant_features(
                 needle_tip1 = needle_rotation_mat @ [needle_rho, needle_min_z]
                 needle_tip2 = needle_rotation_mat @ [needle_rho, needle_max_z]
 
-                needle_rect = (
-                    Vector2(needle_tip1 - needle_perp*needle_radius),
-                    Vector2(needle_tip1 + needle_perp*needle_radius),
-                    Vector2(needle_tip2 - needle_perp*needle_radius),
-                    Vector2(needle_tip2 + needle_perp*needle_radius),
-                )
-                needle_diameter = 2 * needle_radius
+                if needle_diameter is None:
+                    needle_rect = (
+                        Vector2(needle_tip1 - needle_perp*needle_radius),
+                        Vector2(needle_tip1 + needle_perp*needle_radius),
+                        Vector2(needle_tip2 - needle_perp*needle_radius),
+                        Vector2(needle_tip2 + needle_perp*needle_radius),
+                    )
+                    needle_diameter = 2 * needle_radius
+                    needle_source = 'ajuste'
 
         # Fallback: the model fit above demands symmetric edges and rejects thin
         # needles outright (58 px in one of these photographs, against 175 px in
@@ -258,6 +383,8 @@ def extract_pendant_features(
         # straight shaft.
         if needle_diameter is None:
             needle_diameter = _measure_shaft_width(needle_image)
+            if needle_diameter is not None:
+                needle_source = 'caixa'
 
 
     if drop_region is not None:
@@ -292,6 +419,7 @@ def extract_pendant_features(
 
         needle_rect = needle_rect,
         needle_diameter = needle_diameter,
+        needle_source = needle_source,
     )
 
 

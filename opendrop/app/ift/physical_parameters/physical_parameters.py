@@ -29,6 +29,7 @@
 from opendrop.app.ift.services.quantities import PendantPhysicalParamsFactory
 from opendrop.app.ift.services.features import PendantFeaturesService
 from typing import Optional
+import math
 from gi.repository import GObject, Gtk
 from injector import inject
 
@@ -76,6 +77,19 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         self.host.attach(self._needle_button, 2, 3, 1, 1)
         self._needle_button.show()
 
+        # Typing the value by hand is the fallback when the needle cannot be
+        # measured; this button makes one typed value answer for the batch.
+        self._apply_all_button = Gtk.Button(label='Use on all images')
+        self._apply_all_button.set_tooltip_text(
+            'Use the pixel scale above (px/mm) for every image of the batch. '
+            'Type it by hand when the needle measurement cannot be trusted: '
+            '79 px/mm, for example.'
+        )
+        self._apply_all_button.set_valign(Gtk.Align.CENTER)
+        self._apply_all_button.connect('clicked', lambda *_: self.apply_pixel_scale_to_all())
+        self.host.attach(self._apply_all_button, 3, 3, 1, 1)
+        self._apply_all_button.show()
+
         self._update_needle_button()
 
     def _hdl_needle_detected(self) -> None:
@@ -114,6 +128,45 @@ class IFTPhysicalParametersFormPresenter(Presenter):
 
         return features.needle_diameter
 
+    def apply_pixel_scale_to_all(self) -> bool:
+        """Use the value in the field (px/mm) for every image of the batch."""
+        from opendrop.utility.diagnostics import log
+
+        pixel_per_m = self._form.pixel_scale
+
+        try:
+            pixel_per_m = float(pixel_per_m)
+        except (TypeError, ValueError):
+            pixel_per_m = float('nan')
+
+        if not math.isfinite(pixel_per_m) or pixel_per_m <= 0:
+            self._show_pixel_scale_missing()
+            return False
+
+        self._form.set_pixel_scale_for_all(pixel_per_m)
+        log('pixel scale do campo aplicado a todas as imagens: {:.2f} px/mm'.format(
+            pixel_per_m / 1000.0))
+        return True
+
+    def _show_pixel_scale_missing(self) -> None:
+        dialog = Gtk.MessageDialog(
+            parent=self.host.get_toplevel() if hasattr(self.host, 'get_toplevel') else None,
+            modal=True,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text='Pixel scale vazio',
+        )
+        dialog.format_secondary_text(
+            'Digite o pixel scale no campo "Pixel scale (px/mm)" — por exemplo 79 — '
+            'e clique em "Use on all images".'
+            '\n\n'
+            'Este valor é a escala da imagem: 79 significa 79 pixels por milímetro. '
+            'Se você já sabe a largura do filete em pixels, é só dividir pelo '
+            'diâmetro da agulha em mm.'
+        )
+        dialog.run()
+        dialog.destroy()
+
     def fill_pixel_scale_from_needle(self) -> bool:
         """Set pixel scale = needle diameter in pixels / needle diameter in mm."""
         needle_px = self._get_needle_diameter_px()
@@ -132,7 +185,6 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         return True
 
     def _show_needle_missing(self) -> None:
-        from gi.repository import Gtk
 
         dialog = Gtk.MessageDialog(
             parent=self.host.get_toplevel() if hasattr(self.host, 'get_toplevel') else None,

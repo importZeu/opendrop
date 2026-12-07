@@ -52,8 +52,16 @@ class AutoPixelScale:
 
         current = self._physical_params_factory.pixel_scale
         if isinstance(current, (int, float)) and math.isfinite(float(current)):
+            # A value already on the image — typed by hand or measured before —
+            # is left alone: overwriting it is what threw away a calibration the
+            # user had just typed because the needle was measured again.
             if abs(pixel_scale - float(current)) <= 1e-6 * abs(float(current)):
                 return
+
+            # Any other value stays: it was typed by hand, or measured before the
+            # needle box was redrawn. "From needle" is the explicit way to
+            # recompute it.
+            return
 
         self._updating = True
         try:

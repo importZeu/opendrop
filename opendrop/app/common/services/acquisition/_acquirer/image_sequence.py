@@ -60,6 +60,11 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._rotation = 0.0
         self._contrast = 1.0
 
+        # Contrast of individual images: index -> total multiplier. Images not
+        # listed here follow the global value, so raising the contrast of the
+        # whole batch and then giving one frame its own value both work.
+        self._contrast_overrides = {}  # type: dict
+
         # Snapshot taken before the first zoom, so zoom can be undone until the
         # user commits it with "Apply as new image".
         self._zoom_backup = None
@@ -107,6 +112,58 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._contrast = live_contrast
         self._update_images()
 
+    def get_contrast_at(self, index: int) -> float:
+        """Return the contrast actually applied to the image at ``index``."""
+        override = self._contrast_overrides.get(int(index))
+        if override is not None:
+            return float(override)
+
+        return self.get_contrast()
+
+    def has_contrast_override(self, index: int) -> bool:
+        """True when the image at ``index`` has a contrast of its own."""
+        return int(index) in self._contrast_overrides
+
+    def set_contrast_override(self, index: int, contrast: float) -> None:
+        """Give one image its own contrast, leaving the others on the global one."""
+        index = int(index)
+        contrast = float(contrast)
+
+        if not (0 <= index < len(self._raw_images)):
+            return
+
+        previous = self._contrast_overrides.get(index)
+        if previous is not None and abs(previous - contrast) < 1e-9:
+            return
+
+        self._contrast_overrides[index] = contrast
+        self._update_images()
+
+    def clear_contrast_override(self, index: int) -> None:
+        """Return one image to the global contrast."""
+        index = int(index)
+        if self._contrast_overrides.pop(index, None) is None:
+            return
+
+        self._update_images()
+
+    def get_contrast_overrides(self) -> dict:
+        """Per-image contrasts, for saving a session."""
+        return {int(index): float(value)
+                for index, value in self._contrast_overrides.items()}
+
+    def set_contrast_overrides(self, overrides) -> None:
+        """Restore per-image contrasts saved in a session."""
+        restored = {}
+        for index, value in (overrides or {}).items():
+            try:
+                restored[int(index)] = float(value)
+            except (TypeError, ValueError):
+                continue
+
+        self._contrast_overrides = restored
+        self._update_images()
+
     def apply_adjustments(self) -> None:
         """Bake the current rotation and contrast into the pixels.
 
@@ -121,6 +178,9 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._rotation = 0.0
         self._contrast = 1.0
 
+        # Per-image contrasts are absolute, so baking the global value does not
+        # change how those images look: they keep the value the user chose.
+
         self._zoom_backup = None
 
         self._update_images()
@@ -134,7 +194,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
         if self._zoom_backup is None:
             return False
 
-        raw_images, baked_rotation, baked_contrast, rotation, contrast = self._zoom_backup
+        raw_images, baked_rotation, baked_contrast, rotation, contrast, overrides = self._zoom_backup
         self._zoom_backup = None
         self._zoom_factor = 1.0
         self._zoom_anchor = None
@@ -144,6 +204,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._baked_contrast = baked_contrast
         self._rotation = rotation
         self._contrast = contrast
+        self._contrast_overrides = dict(overrides)
 
         self._update_images()
 
@@ -151,11 +212,13 @@ class ImageSequenceAcquirer(ImageAcquirer):
 
     def reset_adjustments(self) -> None:
         """Undo adjustments that have not been applied yet."""
-        if abs(self._rotation) < 1e-9 and abs(self._contrast - 1.0) < 1e-9:
+        if (abs(self._rotation) < 1e-9 and abs(self._contrast - 1.0) < 1e-9
+                and not self._contrast_overrides):
             return
 
         self._rotation = 0.0
         self._contrast = 1.0
+        self._contrast_overrides = {}
         self._update_images()
 
     def zoom_into(self, factor: float, anchor: Optional[Tuple[float, float]] = None) -> bool:
@@ -184,6 +247,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
                 self._baked_contrast,
                 self._rotation,
                 self._contrast,
+                dict(self._contrast_overrides),
             )
 
         self._raw_images = [zoom_image(image, factor, anchor) for image in images]
@@ -198,6 +262,7 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._baked_contrast = 1.0
         self._rotation = 0.0
         self._contrast = 1.0
+        self._contrast_overrides = {}
 
         self._update_images()
 
@@ -209,19 +274,24 @@ class ImageSequenceAcquirer(ImageAcquirer):
         self._zoom_backup = None
         self._zoom_factor = 1.0
         self._zoom_anchor = None
+        self._contrast_overrides = {}
         self._update_images()
 
     def _update_images(self) -> None:
         rotation = self.get_rotation()
-        contrast = self.get_contrast()
+        global_contrast = self.get_contrast()
+        overrides = self._contrast_overrides
 
-        if abs(rotation) < 1e-9 and abs(contrast - 1.0) < 1e-9:
+        if abs(rotation) < 1e-9 and abs(global_contrast - 1.0) < 1e-9 and not overrides:
             images = list(self._raw_images)
         else:
-            images = [
-                adjust_image(image, rotation=rotation, contrast=contrast)
-                for image in self._raw_images
-            ]
+            images = []
+            for index, image in enumerate(self._raw_images):
+                # An image with a contrast of its own keeps it; the rest follow
+                # the global value, so a batch can share one contrast and a
+                # single frame be corrected differently.
+                contrast = overrides.get(index, global_contrast)
+                images.append(adjust_image(image, rotation=rotation, contrast=contrast))
 
         for image in images:
             image.flags.writeable = False

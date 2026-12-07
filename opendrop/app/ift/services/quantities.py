@@ -68,6 +68,34 @@ class PendantPhysicalParamsFactory(GObject.GObject):
         self._pixel_scale_by_index = {}  # type: dict
         self._current_index = 0
 
+        # A value typed once and applied to the whole batch. Images with their
+        # own value keep it; the rest fall back to this one.
+        self._pixel_scale_all = math.nan
+
+    @property
+    def current_index(self) -> int:
+        """Index of the image whose parameters are on screen."""
+        return self._current_index
+
+    def set_pixel_scale_for_all(self, pixel_scale: float) -> None:
+        """Use one pixel scale for every image of the batch.
+
+        Typing the value by hand is the quick way out when the needle
+        measurement is unreliable, and with 40+ images nobody types it 40 times:
+        the per-image values are dropped and this one answers for all of them.
+        """
+        try:
+            pixel_scale = float(pixel_scale)
+        except (TypeError, ValueError):
+            return
+
+        if not math.isfinite(pixel_scale) or pixel_scale <= 0:
+            return
+
+        self._pixel_scale_by_index = {}
+        self._pixel_scale_all = pixel_scale
+        self.pixel_scale = pixel_scale
+
     def set_current_index(self, index: int) -> None:
         """Show the pixel scale of the image being displayed."""
         try:
@@ -81,7 +109,7 @@ class PendantPhysicalParamsFactory(GObject.GObject):
         self._pixel_scale_by_index[self._current_index] = self._pixel_scale
         self._current_index = index
 
-        pixel_scale = self._pixel_scale_by_index.get(index, math.nan)
+        pixel_scale = self._pixel_scale_by_index.get(index, self._pixel_scale_all)
         if pixel_scale != self._pixel_scale:
             # Assign through the property so the form's binding is notified.
             self.pixel_scale = pixel_scale
@@ -91,9 +119,10 @@ class PendantPhysicalParamsFactory(GObject.GObject):
         self._pixel_scale_by_index[self._current_index] = self._pixel_scale
 
         try:
-            pixel_scale = self._pixel_scale_by_index.get(int(index), math.nan)
+            pixel_scale = self._pixel_scale_by_index.get(
+                int(index), self._pixel_scale_all)
         except (TypeError, ValueError):
-            pixel_scale = math.nan
+            pixel_scale = self._pixel_scale_all
 
         return PendantPhysicalParams(
             drop_density=self._drop_density,
@@ -114,6 +143,8 @@ class PendantPhysicalParamsFactory(GObject.GObject):
 
         return {
             'pixel_scale_by_index': scales,
+            'pixel_scale_all': (float(self._pixel_scale_all)
+                                if math.isfinite(float(self._pixel_scale_all)) else None),
             'current_index': int(self._current_index),
         }
 
@@ -127,9 +158,23 @@ class PendantPhysicalParamsFactory(GObject.GObject):
                 continue
 
         self._pixel_scale_by_index = scales
+
+        pixel_scale_all = state.get('pixel_scale_all')
+        if pixel_scale_all is None:
+            pixel_scale_all = math.nan
+        else:
+            try:
+                pixel_scale_all = float(pixel_scale_all)
+                if not math.isfinite(pixel_scale_all) or pixel_scale_all <= 0:
+                    pixel_scale_all = math.nan
+            except (TypeError, ValueError):
+                pixel_scale_all = math.nan
+
+        self._pixel_scale_all = pixel_scale_all
+
         self._current_index = int(state.get('current_index') or 0)
         self._pixel_scale = math.nan
-        self.pixel_scale = scales.get(self._current_index, math.nan)
+        self.pixel_scale = scales.get(self._current_index, self._pixel_scale_all)
 
     def create(self) -> PendantPhysicalParams:
         return PendantPhysicalParams(

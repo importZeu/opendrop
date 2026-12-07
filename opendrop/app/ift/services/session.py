@@ -144,6 +144,7 @@ class IFTSession(GObject.Object):
                 state['adjustments'] = {
                     'rotation': float(acquirer.get_rotation()),
                     'contrast': float(acquirer.get_contrast()),
+                    'contrast_overrides': self._contrast_overrides(acquirer),
                     'zoom_factor': float(acquirer.get_zoom()[0]),
                     'zoom_anchor': list(acquirer.get_zoom()[1] or []),
                 }
@@ -165,6 +166,18 @@ class IFTSession(GObject.Object):
         }
 
         return state
+
+    @staticmethod
+    def _contrast_overrides(acquirer) -> dict:
+        """Per-image contrasts, if the acquirer keeps them at all."""
+        getter = getattr(acquirer, 'get_contrast_overrides', None)
+        if getter is None:
+            return {}
+
+        try:
+            return {str(index): float(value) for index, value in getter().items()}
+        except Exception:
+            return {}
 
     def apply_state(self, state: dict) -> None:
         """Reload the images and put back the adjustments and the boxes."""
@@ -198,6 +211,12 @@ class IFTSession(GObject.Object):
                     acquirer.set_contrast(float(adjustments['contrast']))
                 if 'rotation' in adjustments:
                     acquirer.set_rotation(float(adjustments['rotation']))
+
+                overrides = adjustments.get('contrast_overrides') or {}
+                setter = getattr(acquirer, 'set_contrast_overrides', None)
+                if overrides and setter is not None:
+                    setter({int(index): float(value)
+                            for index, value in overrides.items()})
 
                 zoom_factor = float(adjustments.get('zoom_factor') or 1.0)
                 if zoom_factor > 1.0:

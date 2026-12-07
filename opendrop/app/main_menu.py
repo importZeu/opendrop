@@ -8,7 +8,7 @@ from opendrop.appfw import Presenter, component, install
 )
 class MainMenuPresenter(Presenter):
     FORK_NAME = 'OpenDrop InkBoat'
-    FORK_VERSION = '3.6.0-inkboat (07-12)'
+    FORK_VERSION = '3.7.0-inkboat (07-12)'
     FORK_URL = 'https://github.com/importZeu/opendrop'
 
     @GObject.Property(type=str)

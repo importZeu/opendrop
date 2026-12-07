@@ -6,6 +6,14 @@ Branch: `feat/rotate-jpeg-copy`.
 Este arquivo documenta **o que mudou no código e por quê**, para quem for manter o fork ou
 recompilar o `.exe`.
 
+## Build 3.7.0-inkboat (07-12)
+
+| Área | Módulo | Mudança |
+|---|---|---|
+| Medição da agulha | `features/pendant.py` | `_measure_needle_diameter()`: perfil da faixa de linhas na largura inteira da imagem, limiar na metade do degrau fundo→filete, mediana das larguras com descarte de ±20% e exigência de 60% das linhas; essa medida manda sobre o ajuste de borda, que agora só desenha o filete e serve de reserva. Campo `needle_source` (`medicao`/`ajuste`/`caixa`) para o log |
+| Pixel scale manual | `app/ift/services/quantities.py`, `app/ift/services/auto_calibration.py`, `app/ift/physical_parameters/physical_parameters.py` | valor digitado deixa de ser sobrescrito (o automático só preenche campo vazio); `set_pixel_scale_for_all()` + botão **Use on all images**; `pixel_scale_all` entra no estado da sessão |
+| Contraste por imagem | `app/common/services/acquisition/_acquirer/image_sequence.py`, `app/common/image_processing/rotation.py`, `app/ift/services/session.py` | `índice → contraste` no acquirer (aplicado por imagem na renderização), botão **Only this image**, `contrast_overrides` salvo na sessão; `Reset`, `Apply as new image`, zoom e novo lote limpam os valores |
+
 ## Resumo
 
 | Área | Módulo | Mudança |

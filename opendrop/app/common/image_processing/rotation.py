@@ -87,6 +87,8 @@ class ImageRotationModel:
 
         self.bn_rotation = AccessorBindable(getter=self._get_rotation)
         self.bn_contrast = AccessorBindable(getter=self._get_contrast)
+        self.bn_contrast_scope = AccessorBindable(getter=self._get_contrast_scope)
+        self.bn_contrast_override = AccessorBindable(getter=self._get_contrast_is_override)
         self.bn_zoom = AccessorBindable(getter=self._get_zoom)
         self.bn_sensitive = AccessorBindable(getter=self._get_sensitive)
         self.bn_image_name = AccessorBindable(getter=self._get_image_name)
@@ -98,6 +100,9 @@ class ImageRotationModel:
 
         self._pending_rotation = None  # type: Optional[float]
         self._rotation_timer = None
+
+        # When on, the contrast buttons change only the image on screen.
+        self._contrast_scope_one = False
 
         # Actions the host experiment can plug in (sessions live there).
         self._on_save_session = None  # type: Optional[Callable[[], None]]
@@ -170,11 +175,40 @@ class ImageRotationModel:
         return acquirer.get_rotation()
 
     def _get_contrast(self) -> float:
+        """Contrast of the image on screen (its own, or the global value)."""
         acquirer = self._get_acquirer()
         if acquirer is None:
             return 1.0
 
-        return acquirer.get_contrast()
+        index = acquirer.bn_current_index.get()
+        get_at = getattr(acquirer, 'get_contrast_at', None)
+        if get_at is None or index is None:
+            return acquirer.get_contrast()
+
+        try:
+            return get_at(index)
+        except (TypeError, ValueError):
+            return acquirer.get_contrast()
+
+    def _get_contrast_is_override(self) -> bool:
+        """True when the image on screen has a contrast of its own."""
+        acquirer = self._get_acquirer()
+        if acquirer is None:
+            return False
+
+        index = acquirer.bn_current_index.get()
+        has_override = getattr(acquirer, 'has_contrast_override', None)
+        if has_override is None or index is None:
+            return False
+
+        try:
+            return bool(has_override(index))
+        except (TypeError, ValueError):
+            return False
+
+    def _get_contrast_scope(self) -> bool:
+        """True when the contrast buttons apply to the image on screen only."""
+        return self._contrast_scope_one
 
     def _get_zoom(self) -> float:
         return self._zoom
@@ -265,7 +299,12 @@ class ImageRotationModel:
         self.poke()
 
     def nudge_contrast(self, delta: float) -> None:
-        """Change the contrast by ``delta`` (e.g. +0.1), keeping it in range."""
+        """Change the contrast by ``delta`` (e.g. +0.1), keeping it in range.
+
+        Normally the whole batch moves together; with "Only this image" on, the
+        image on screen gets a value of its own and the others keep the global
+        one.
+        """
         acquirer = self._get_acquirer()
         if acquirer is None:
             return
@@ -273,7 +312,36 @@ class ImageRotationModel:
         if len(acquirer.bn_images.get()) == 0:
             return
 
-        acquirer.set_contrast(clamp(acquirer.get_contrast() + delta, CONTRAST_MIN, CONTRAST_MAX))
+        index = acquirer.bn_current_index.get()
+
+        if self._contrast_scope_one and index is not None:
+            current = acquirer.get_contrast_at(index)
+            acquirer.set_contrast_override(
+                index, clamp(current + delta, CONTRAST_MIN, CONTRAST_MAX))
+        else:
+            acquirer.set_contrast(
+                clamp(acquirer.get_contrast() + delta, CONTRAST_MIN, CONTRAST_MAX))
+
+        self.poke()
+
+    def set_contrast_scope(self, only_this_image: bool) -> None:
+        """Choose whether the contrast buttons act on one image or on all.
+
+        Switching back to the whole batch returns the image on screen to the
+        global value, so the button is never on with nothing to undo.
+        """
+        acquirer = self._get_acquirer()
+        self._contrast_scope_one = bool(only_this_image)
+
+        if acquirer is not None and not self._contrast_scope_one:
+            index = acquirer.bn_current_index.get()
+            clear = getattr(acquirer, 'clear_contrast_override', None)
+            if index is not None and clear is not None:
+                try:
+                    clear(index)
+                except (TypeError, ValueError):
+                    pass
+
         self.poke()
 
     def zoom_in(self, factor: float = ZOOM_STEP) -> None:
@@ -351,6 +419,8 @@ class ImageRotationModel:
         self.bn_sensitive.poke()
         self.bn_rotation.poke()
         self.bn_contrast.poke()
+        self.bn_contrast_scope.poke()
+        self.bn_contrast_override.poke()
         self.bn_zoom.poke()
         self.bn_image_name.poke()
         self.bn_can_reset_zoom.poke()
@@ -442,6 +512,16 @@ class RotationBar(Gtk.Box):
         self._contrast_status = Gtk.Label(xalign=0, label='1.00\u00d7')
         adjust_row.pack_start(self._contrast_status, False, False, 4)
 
+        self._btn_contrast_scope = Gtk.ToggleButton(label='Only this image')
+        self._btn_contrast_scope.set_tooltip_text(
+            'On: the \u2212/+ buttons change the contrast of the image on screen '
+            'only, and the others keep the global value. Off: they change the '
+            'whole batch, and the image on screen goes back to the global value.'
+        )
+        self._btn_contrast_scope.connect('toggled', self._hdl_contrast_scope_toggled)
+        adjust_row.pack_start(self._btn_contrast_scope, False, False, 2)
+        self._buttons.append(self._btn_contrast_scope)
+
         adjust_row.pack_start(Gtk.Label(label='Zoom:', xalign=0), False, False, 10)
         adjust_row.pack_start(self._make_button(
             'Magnify about the drop region (or the image centre). Zoom is permanent: '
@@ -489,6 +569,8 @@ class RotationBar(Gtk.Box):
         self._event_connections = (
             model.bn_rotation.on_changed.connect(self._update),
             model.bn_contrast.on_changed.connect(self._update),
+            model.bn_contrast_scope.on_changed.connect(self._update),
+            model.bn_contrast_override.on_changed.connect(self._update),
             model.bn_zoom.on_changed.connect(self._update),
             model.bn_sensitive.on_changed.connect(self._update),
             model.bn_can_reset_zoom.on_changed.connect(self._update),
@@ -510,6 +592,12 @@ class RotationBar(Gtk.Box):
 
         self._model.rotate_to(slider.get_value())
 
+    def _hdl_contrast_scope_toggled(self, button: Gtk.ToggleButton) -> None:
+        if self._updating:
+            return
+
+        self._model.set_contrast_scope(button.get_active())
+
     def _update(self) -> None:
         sensitive = self._model.bn_sensitive.get()
 
@@ -527,7 +615,15 @@ class RotationBar(Gtk.Box):
                 self._slider.set_value(clamp(rotation, self.SLIDER_ADJUSTMENT_LOWER,
                                              self.SLIDER_ADJUSTMENT_UPPER))
 
-            self._contrast_status.set_text('{:.2f}\u00d7'.format(self._model.bn_contrast.get()))
+            contrast_label = '{:.2f}\u00d7'.format(self._model.bn_contrast.get())
+            if self._model.bn_contrast_override.get():
+                contrast_label += ' (this image)'
+            self._contrast_status.set_text(contrast_label)
+
+            scope_one = self._model.bn_contrast_scope.get()
+            if self._btn_contrast_scope.get_active() != scope_one:
+                self._btn_contrast_scope.set_active(scope_one)
+
             self._zoom_status.set_text('{:.2f}\u00d7'.format(self._model.bn_zoom.get()))
 
             self._btn_reset_zoom.set_sensitive(

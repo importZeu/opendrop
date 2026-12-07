@@ -73,6 +73,30 @@ uv run --python 3.8 python tools/build_windows_patch.py <repo> <pasta-do-build>
 `tools/build_windows_patch.py` lista os módulos alterados; os templates `.ui` não são tocados
 (ficam dentro de `data.gresource`), por isso a interface nova é criada em código.
 
+## Pixel scale digitado à mão (build 3.7.0)
+
+Se a medição da agulha não for confiável, o campo **Pixel scale (px/mm)** na página de parâmetros
+físicos aceita o valor digitado — `79`, por exemplo — e ele **não é mais sobrescrito** pela medição
+automática. O preenchimento automático só age quando o campo daquela imagem está vazio.
+
+- **Use on all images**: aplica o valor do campo a todas as imagens do lote de uma vez (é o caso de
+  40–50 fotos da mesma montagem). Imagens com valor próprio continuam com o seu.
+- **From needle**: recalcula explicitamente a partir do filete medido (`diâmetro em px ÷ 0,715 mm`).
+
+## Contraste por imagem (build 3.7.0)
+
+- `−` / `+` mudam o contraste de **todas** as imagens (global).
+- **Only this image** ligado: `−`/`+` mexem só na imagem da tela, e o rótulo mostra
+  `1.50× (this image)`; as demais seguem o global.
+- Desligar **Only this image** devolve a imagem da tela ao valor global.
+
+## Medição da agulha (build 3.7.0)
+
+A largura passa a ser medida na faixa de linhas da caixa ao longo da **largura inteira da imagem**
+(limiar na metade entre fundo e filete, mediana das larguras linha a linha, descarte de ±20% e
+exigência de 60% das linhas concordando). Antes, quando o recorte era mais estreito que o filete, a
+medida virava o halo em volta da agulha: na mesma agulha saíam 56, 228, 359, 510 e 788 px.
+
 ## Status
 
 - Testado na fonte: matemática de rotação/contraste (`tests/`-style script, sem GTK) e o app congelado
