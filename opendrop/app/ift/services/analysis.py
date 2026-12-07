@@ -205,6 +205,35 @@ class PendantAnalysisJob:
 
         self.bn_status.set(self.Status.EXTRACTING_FEATURES)
 
+    def _estimate_from_outline(self, points: np.ndarray):
+        """Bond, R0 and tension from the outline alone (own fit, see laplace_fit)."""
+        from opendrop.app.ift.services.laplace_fit import interfacial_tension
+        from opendrop.utility.diagnostics import log
+
+        try:
+            physical = self._physical_params or self._physical_params_factory.create()
+            pixel_scale = float(physical.pixel_scale or 0.0)
+            pixel_size = 1.0 / pixel_scale if pixel_scale > 0 else float('nan')
+            delta_density = abs(float(physical.drop_density) - float(physical.continuous_density))
+
+            estimate = interfacial_tension(
+                points, pixel_size, delta_density, float(physical.gravity),
+            )
+        except Exception:
+            return None
+
+        if estimate is None:
+            log('job: estimativa pelo contorno não se aplicou')
+            return None
+
+        log('job: estimativa própria — bond={:.4f} R0={:.1f}px rms={:.2f}px IFT={:.2f} mN/m'.format(
+            estimate['bond'], estimate['r0_px'], estimate['rms_px'], 1e3 * estimate['ift']))
+
+        self.bn_bond_number.set(estimate['bond'])
+        self.bn_interfacial_tension.set(estimate['ift'])
+
+        return estimate
+
     def _features_done(self, fut: asyncio.Future) -> None:
         features: PendantFeatures
 
@@ -244,6 +273,8 @@ class PendantAnalysisJob:
 
         self._used_drop_points = features.drop_points
 
+        self._own_estimate = self._estimate_from_outline(features.drop_points)
+
         fit_points = _clean_contour(features.drop_points)
         try:
             log('contorno para o ajuste: {} de {} pontos'.format(
@@ -251,8 +282,12 @@ class PendantAnalysisJob:
         except Exception:
             pass
 
-        self._ylfit = self._ylfit_service.fit(fit_points)
-        self._ylfit.add_done_callback(self._ylfit_done)
+        try:
+            self._ylfit = self._ylfit_service.fit(fit_points)
+            self._ylfit.add_done_callback(self._ylfit_done)
+        except Exception as error:
+            log('job: ajuste original falhou ({}); usando a estimativa do contorno'.format(error))
+            self.bn_status.set(self.Status.FINISHED)
 
         self.bn_status.set(self.Status.FITTING)
 
@@ -328,7 +363,8 @@ class PendantAnalysisJob:
             ift = math.nan
             worthington = math.nan
 
-        self.bn_bond_number.set(bond)
+        if getattr(self, '_own_estimate', None) is None:
+            self.bn_bond_number.set(bond)
         self.bn_apex_coords_px.set(Vector2(apex_x, apex_y))
         self.bn_apex_radius_px.set(radius_px)
         self.bn_rotation.set(rotation)
@@ -339,7 +375,8 @@ class PendantAnalysisJob:
         self.bn_apex_radius.set(radius)
         self.bn_surface_area.set(surface_area)
         self.bn_volume.set(volume)
-        self.bn_interfacial_tension.set(ift)
+        if getattr(self, '_own_estimate', None) is None:
+            self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
 
         self.bn_status.set(self.Status.FINISHED)
