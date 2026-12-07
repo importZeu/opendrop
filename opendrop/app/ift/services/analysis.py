@@ -205,58 +205,6 @@ class PendantAnalysisJob:
 
         self.bn_status.set(self.Status.EXTRACTING_FEATURES)
 
-    def _write_dump(self, suffix: str, features, extra: dict) -> None:
-        """Save the outline and the numbers so the calculation can be audited."""
-        try:
-            import os as _os
-
-            from opendrop.utility import dump
-
-            name = _os.path.basename(getattr(self, 'source_path', None) or 'image')
-            physical = self._physical_params or self._physical_params_factory.create()
-
-            payload = dump.analysis_payload(
-                index=0,
-                image_name=name,
-                drop_points=getattr(self, '_used_drop_points', None),
-                features=features,
-                features_params=getattr(self, '_used_features_params', None),
-                physical=physical,
-                extra=extra,
-            )
-            dump.write(name + suffix, payload)
-        except Exception:
-            pass
-
-    def _estimate_from_outline(self, points: np.ndarray):
-        """Bond, R0 and tension from the outline alone (own fit, see laplace_fit)."""
-        from opendrop.app.ift.services.laplace_fit import interfacial_tension
-        from opendrop.utility.diagnostics import log
-
-        try:
-            physical = self._physical_params or self._physical_params_factory.create()
-            pixel_scale = float(physical.pixel_scale or 0.0)
-            pixel_size = 1.0 / pixel_scale if pixel_scale > 0 else float('nan')
-            delta_density = abs(float(physical.drop_density) - float(physical.continuous_density))
-
-            estimate = interfacial_tension(
-                points, pixel_size, delta_density, float(physical.gravity),
-            )
-        except Exception:
-            return None
-
-        if estimate is None:
-            log('job: estimativa pelo contorno não se aplicou')
-            return None
-
-        log('job: estimativa própria — bond={:.4f} R0={:.1f}px rms={:.2f}px IFT={:.2f} mN/m'.format(
-            estimate['bond'], estimate['r0_px'], estimate['rms_px'], 1e3 * estimate['ift']))
-
-        self.bn_bond_number.set(estimate['bond'])
-        self.bn_interfacial_tension.set(estimate['ift'])
-
-        return estimate
-
     def _features_done(self, fut: asyncio.Future) -> None:
         features: PendantFeatures
 
@@ -296,26 +244,8 @@ class PendantAnalysisJob:
 
         self._used_drop_points = features.drop_points
 
-        self._own_estimate = self._estimate_from_outline(features.drop_points)
-
-        self._write_dump('', features, {
-            'estimate': self._own_estimate,
-            'contour_points_count': int(features.drop_points.shape[1]),
-        })
-
-        fit_points = _clean_contour(features.drop_points)
-        try:
-            log('contorno para o ajuste: {} de {} pontos'.format(
-                fit_points.shape[1], features.drop_points.shape[1]))
-        except Exception:
-            pass
-
-        try:
-            self._ylfit = self._ylfit_service.fit(fit_points)
-            self._ylfit.add_done_callback(self._ylfit_done)
-        except Exception as error:
-            log('job: ajuste original falhou ({}); usando a estimativa do contorno'.format(error))
-            self.bn_status.set(self.Status.FINISHED)
+        self._ylfit = self._ylfit_service.fit(features.drop_points)
+        self._ylfit.add_done_callback(self._ylfit_done)
 
         self.bn_status.set(self.Status.FITTING)
 
@@ -391,8 +321,7 @@ class PendantAnalysisJob:
             ift = math.nan
             worthington = math.nan
 
-        if getattr(self, '_own_estimate', None) is None:
-            self.bn_bond_number.set(bond)
+        self.bn_bond_number.set(bond)
         self.bn_apex_coords_px.set(Vector2(apex_x, apex_y))
         self.bn_apex_radius_px.set(radius_px)
         self.bn_rotation.set(rotation)
@@ -403,23 +332,8 @@ class PendantAnalysisJob:
         self.bn_apex_radius.set(radius)
         self.bn_surface_area.set(surface_area)
         self.bn_volume.set(volume)
-        if getattr(self, '_own_estimate', None) is None:
-            self.bn_interfacial_tension.set(ift)
+        self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
-
-        self._write_dump('-fit', self._features if self._features is not None else None, {
-            'stock': {
-                'bond': float(bond),
-                'radius_px': float(radius_px),
-                'apex': [float(apex_x), float(apex_y)],
-                'rotation': float(rotation),
-                'objective': float(result.objective),
-                'volume_px3': float(volume_px),
-                'surface_area_px2': float(surface_area_px),
-                'ift_mN_m': float(1e3 * ift) if np.isfinite(ift) else None,
-            },
-            'estimate': getattr(self, '_own_estimate', None),
-        })
 
         self.bn_status.set(self.Status.FINISHED)
 
@@ -552,64 +466,3 @@ def _trim_to_shoulder(points: np.ndarray) -> np.ndarray:
         return points
 
     return np.array([x[keep], y[keep]])
-
-
-def _clean_contour(points: np.ndarray) -> np.ndarray:
-    """Keep only the outer silhouette of the drop, row by row.
-
-    The edge detector also finds edges *inside* the drop — a specular reflection,
-    a bubble, the needle shadow — and those extra points are what make the
-    Young-Laplace fit give up (``Parameter estimation failed``) or converge to a
-    nonsense shape. For every row of the box, only the leftmost and the rightmost
-    edge point can belong to the outline, so everything in between is dropped.
-
-    Rows that belong to the neck (much narrower than the widest row, above it)
-    are dropped as well: they are not part of the profile between apex and
-    equator.
-    """
-    x = np.asarray(points[0], dtype=float)
-    y = np.asarray(points[1], dtype=float)
-
-    if x.size < 10:
-        return points
-
-    rows = np.round(y).astype(np.int64)
-
-    outline_x = []
-    outline_y = []
-
-    widths = {}
-
-    for row in np.unique(rows):
-        selected = rows == row
-        row_x = x[selected]
-        left = float(row_x.min())
-        right = float(row_x.max())
-
-        widths[int(row)] = right - left
-
-        outline_x.extend((left, right))
-        outline_y.extend((float(row), float(row)))
-
-    if not widths:
-        return points
-
-    widest_row = max(widths, key=widths.get)
-    widest_width = widths[widest_row]
-
-    cleaned_x = []
-    cleaned_y = []
-
-    for px, py in zip(outline_x, outline_y):
-        row = int(py)
-        if row < widest_row and widths.get(row, widest_width) < 0.5 * widest_width:
-            continue  # neck
-        cleaned_x.append(px)
-        cleaned_y.append(py)
-
-    cleaned = np.array([cleaned_x, cleaned_y])
-
-    if cleaned.shape[1] < 20:
-        return points
-
-    return cleaned

@@ -113,24 +113,11 @@ def extract_pendant_features(
         needle_points = np.array(needle_edges.nonzero()[::-1])
 
         # Use left and right-most points only for fitting.
-        #
-        # The first and last rows of the crop are skipped: when the needle box
-        # touches the edge of the picture, the boundary itself becomes an "edge"
-        # in those rows, the left/right points stop being symmetric and the needle
-        # fit is rejected — which is why the needle came out as None (and the pixel
-        # scale stayed empty) even with the box drawn over the needle.
-        edge_rows = np.arange(needle_edges.shape[0])
-        inner = (edge_rows > 1) & (edge_rows < needle_edges.shape[0] - 2)
-
-        if inner.sum() < 8:
-            inner = np.ones_like(inner)
-
-        edge_rows = edge_rows[inner]
-
         needle_outer_points = np.block([
-            [np.argmax(needle_edges, axis=1)[inner],
-             ((needle_edges.shape[1] - 1) - np.argmax(needle_edges[:, ::-1], axis=1))[inner]],
-            [edge_rows, edge_rows],
+            [np.argmax(needle_edges, axis=1),
+             (needle_edges.shape[1] - 1) - np.argmax(needle_edges[:, ::-1], axis=1)],
+            [np.arange(needle_edges.shape[0]),
+             np.arange(needle_edges.shape[0])],
         ])
 
         needle_fit_result = needle_fit(needle_outer_points)

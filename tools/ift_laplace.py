@@ -30,28 +30,31 @@ G = 9.81
 # Silhouette
 
 def drop_silhouette(image: np.ndarray) -> np.ndarray:
-    """Filled mask of the drop.
+    """Filled mask of the drop, using a *local* threshold.
 
-    Neither Otsu nor two-means works on these photographs: the background is a
-    broad gradient that holds most of the pixels, so both put the split inside the
-    background and the "drop" comes out as the whole frame. Instead the threshold
-    is swept over the dark end of the histogram and the candidate is accepted only
-    if it looks like a drop — a compact object that does not span the frame.
+    These photographs have a strong illumination gradient (the background runs
+    from ~15 to ~250 across the frame), so any global threshold — Otsu included —
+    fails: it either swallows the background or keeps only part of the drop.
+    An adaptive threshold with a large window follows the gradient, and the drop
+    (much darker than its immediate surroundings everywhere) comes out whole.
     """
     blurred = cv2.GaussianBlur(image, (7, 7), 0)
-
     height, width = blurred.shape[:2]
     total = float(height * width)
 
-    low = float(np.percentile(blurred, 0.5))
-    high = float(np.percentile(blurred, 30))
-
-    kernel = np.ones((5, 5), np.uint8)
-
     best = None
 
-    for split in np.linspace(low + 1.0, max(low + 2.0, high), 14):
-        _, mask = cv2.threshold(blurred, split, 255, cv2.THRESH_BINARY_INV)
+    for block in (101, 151, 201, 251):
+        block = min(block, (min(height, width) // 2) * 2 - 1)
+        if block < 15:
+            continue
+
+        mask = cv2.adaptiveThreshold(
+            blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY_INV, block, 12,
+        )
+
+        kernel = np.ones((5, 5), np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
 
@@ -65,37 +68,20 @@ def drop_silhouette(image: np.ndarray) -> np.ndarray:
         if not (0.002 * total < area < 0.5 * total):
             continue
 
-        # The drop hangs from the needle, so the two are one object that spans
-        # the frame height — rejecting tall blobs threw the drop away and kept the
-        # bare needle. What distinguishes the drop is that it is *wide*: take the
-        # candidate whose widest row is the widest, and let the profile cutting
-        # above deal with the needle.
-        candidate_mask = np.zeros(mask.shape, np.uint8)
-        cv2.drawContours(candidate_mask, [contour], -1, 255, -1)
+        filled = np.zeros(blurred.shape, np.uint8)
+        cv2.drawContours(filled, [contour], -1, 255, -1)
 
-        # The background is a blob too: it runs along every border of the frame.
-        # The drop only touches the top, where the needle leaves the picture.
-        touches = candidate_mask > 0
-        if (touches[:, -3:].any() or touches[:, :3].any()
-                or touches[-3:, :].any()):
-            continue
+        touched = filled > 0
+        if touched[:, :3].any() or touched[:, -3:].any() or touched[-3:, :].any():
+            continue   # the background, not the drop
 
-        rows_with_pixels = candidate_mask.any(axis=1)
-        widest_row = int(np.max(candidate_mask.sum(axis=1))) // 255
-
-        if rows_with_pixels.sum() < 0.05 * height:
-            continue
-
-        if best is None or widest_row > best[0]:
-            best = (widest_row, contour)
+        if best is None or area > best[0]:
+            best = (area, filled)
 
     if best is None:
         raise RuntimeError('no drop found')
 
-    filled = np.zeros(blurred.shape, np.uint8)
-    cv2.drawContours(filled, [best[1]], -1, 255, -1)   # fills the reflection
-
-    return filled
+    return best[1]
 
 
 def half_width_profile(mask: np.ndarray):
