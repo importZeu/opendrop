@@ -58,8 +58,15 @@ class IFTReportPresenter(Presenter):
 
     @analyses.setter
     def analyses(self, analyses: Iterable[PendantAnalysisJob]) -> None:
+        from opendrop.utility.diagnostics import log, log_exception
+
         self._analyses = tuple(analyses)
-        self.update_graphs_visibility()
+        log('report: recebeu {} análise(s)'.format(len(self._analyses)))
+
+        try:
+            self.update_graphs_visibility()
+        except Exception:
+            log_exception('report: update_graphs_visibility() falhou')
 
     def update_graphs_visibility(self) -> None:
         if not self.view_ready: return

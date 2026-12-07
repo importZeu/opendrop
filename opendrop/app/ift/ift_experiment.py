@@ -84,13 +84,18 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         self.action_area.set_visible_child_name(str(cur_page))
 
     def next_page(self, *_) -> None:
+        from opendrop.utility.diagnostics import log, log_exception
+
         cur_page = self.host.get_current_page()
+        log('next_page: clicked on page {}'.format(cur_page))
+
         if cur_page == 0:
             self.host.next_page()
         elif cur_page == 1:
             try:
                 self.start_analyses()
             except Exception as error:
+                log_exception('start_analyses() raised')
                 self.show_start_error(error)
                 return
 
@@ -98,6 +103,8 @@ class IFTExperimentPresenter(Presenter[Gtk.Assistant]):
         else:
             # Ignore, on last page.
             return
+
+        log('next_page: now on page {}'.format(self.host.get_current_page()))
 
     def previous_page(self, *_) -> None:
         cur_page = self.host.get_current_page()

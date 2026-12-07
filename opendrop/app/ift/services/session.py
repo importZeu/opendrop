@@ -106,18 +106,28 @@ class IFTSession(GObject.Object):
         return False
 
     def start_analyses(self) -> None:
-        assert not self._analyses
+        from opendrop.utility.diagnostics import log
+
+        if self._analyses:
+            raise ValueError(
+                'Já existe uma análise em andamento. Volte para a página de '
+                'tratamento (Back) e clique em Analyse de novo.'
+            )
 
         input_images = self._image_acquisition.acquire_images()
+        log('start_analyses: {} imagem(ns) para analisar'.format(len(input_images)))
 
-        # Each image is analysed with its own regions of interest, snapshotted
-        # here so the jobs do not read whatever is selected on screen later.
+        if not input_images:
+            raise ValueError('Nenhuma imagem carregada. Escolha as imagens na página Acquisition.')
+
+        # Every image is analysed with the regions of interest currently set on
+        # the Preparation page.
         self._analyses = tuple(
             self._analysis_service.analyse(
                 image,
-                features_params=self._features_params_factory.params_for_index(index),
+                features_params=self._features_params_factory.create(),
             )
-            for index, image in enumerate(input_images)
+            for image in input_images
         )
         self._analyses_saved = False
         self.notify('analyses')

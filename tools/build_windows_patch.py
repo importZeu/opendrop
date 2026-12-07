@@ -17,6 +17,9 @@ MODULES = [
     'opendrop/app/common/image_acquisition/configurator/local_storage/component.py',
     'opendrop/widgets/file_chooser_button.py',
     'opendrop/__main__.py',
+    'opendrop/utility/diagnostics.py',
+    'opendrop/app/ift/ift_experiment.py',
+    'opendrop/app/ift/report/report.py',
     'opendrop/widgets/canvas/_canvas.py',
     'opendrop/app/common/image_processing/rotation.py',
     'opendrop/app/common/image_processing/image_processor/component.py',
@@ -30,6 +33,7 @@ MODULES = [
     'opendrop/app/ift/services/quantities.py',
     'opendrop/app/ift/services/session.py',
     'opendrop/app/ift/ift_experiment.py',
+    'opendrop/app/ift/report/report.py',
     'opendrop/app/ift/physical_parameters/physical_parameters.py',
     'opendrop/app/ift/report/overview/overview.py',
 ]
