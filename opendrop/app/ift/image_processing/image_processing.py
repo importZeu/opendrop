@@ -26,7 +26,7 @@
 # with this software.  If not, see <https://www.gnu.org/licenses/>.
 
 
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 from injector import inject
 
 from opendrop.app.common.image_processing.image_processor import image_processor_cs
@@ -54,10 +54,30 @@ class IFTImageProcessingPresenter(Presenter[Gtk.Grid]):
         self._service = service
 
     def after_view_init(self) -> None:
+        from opendrop.utility.diagnostics import log, log_exception
+
+        log('imageproc: construindo a area de imagem (host={})'.format(type(self.host).__name__))
+        try:
+            self._build_image_processor()
+            log('imageproc: area de imagem construida')
+        except Exception:
+            log_exception('imageproc: falha ao construir a area de imagem')
+            # One retry, once the page has been laid out — a failure here leaves
+            # the whole right-hand side empty, which is worse than a late build.
+            GLib.timeout_add(500, self._retry_build_image_processor)
+
+    def _retry_build_image_processor(self) -> bool:
+        from opendrop.utility.diagnostics import log_exception
+
+        if getattr(self, '_image_processor_component', None) is not None:
+            return False
+
         try:
             self._build_image_processor()
         except Exception:
-            self._log_build_error()
+            log_exception('imageproc: segunda tentativa falhou')
+
+        return False
 
     def _log_build_error(self) -> None:
         """Leave a traceback where it can be read (the frozen build has no console)."""

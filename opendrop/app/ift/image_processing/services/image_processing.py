@@ -220,6 +220,10 @@ class IFTImageProcessingModel:
         from opendrop.app.ift.services import persistence
         from opendrop.utility.diagnostics import log, log_exception
 
+        if getattr(self, '_restore_attempted', False):
+            return False
+        self._restore_attempted = True
+
         try:
             state = persistence.consume_restore()
         except Exception:
@@ -228,9 +232,12 @@ class IFTImageProcessingModel:
         if not state:
             return False
 
-        log('sessão: restaurando a sessão anterior')
+        log('sessão: restaurando a sessão anterior ({} imagens)'.format(
+            len(state.get('images') or [])))
+
         try:
             self.apply_session(state)
+            log('sessão: restaurada')
         except Exception:
             log_exception('sessão: falha ao restaurar')
 
