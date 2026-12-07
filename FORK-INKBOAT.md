@@ -1,5 +1,8 @@
 # OpenDrop — fork do grupo Ink Boat
 
+Diário de bordo do trabalho (sintomas, causas, o que foi revertido e os números):
+[`DIARIO-DE-BORDO.md`](DIARIO-DE-BORDO.md).
+
 Fork de [jdber1/opendrop](https://github.com/jdber1/opendrop) (GPLv3) com três mudanças de
 fluxo de trabalho pedidas pelo grupo, pensadas para quem usa o `.exe` do Windows e planilhas:
 
