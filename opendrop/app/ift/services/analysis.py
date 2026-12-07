@@ -242,7 +242,11 @@ class PendantAnalysisJob:
         except Exception:
             log('job: não consegui resumir o contorno')
 
-        self._ylfit = self._ylfit_service.fit(features.drop_points)
+        fit_points = _trim_to_shoulder(features.drop_points)
+        log('job: ajuste usando {} de {} pontos (ápice até o ombro)'.format(
+            fit_points.shape[1], features.drop_points.shape[1]))
+
+        self._ylfit = self._ylfit_service.fit(fit_points)
         self._ylfit.add_done_callback(self._ylfit_done)
 
         self.bn_status.set(self.Status.FITTING)
@@ -410,3 +414,46 @@ class PendantAnalysisJob:
     @property
     def is_image_replicated(self) -> bool:
         return self._input_image.is_replicated
+
+
+def _trim_to_shoulder(points: np.ndarray) -> np.ndarray:
+    """Keep the part of the contour a pendant-drop profile can describe.
+
+    The fit starts at the apex and runs up both flanks; the neck, the needle and
+    whatever the box cut across the top are *not* part of that profile. Handing
+    them to the optimiser drags it to a solution that cannot match them — the
+    symptom is a bond number around 20 and a nearly straight magenta line
+    instead of a drop.
+
+    So the points kept are those from the apex up to just above the widest row
+    (the equator), which is where the profile is still single-valued.
+    """
+    x, y = points
+
+    if x.size == 0:
+        return points
+
+    rows = np.round(y).astype(np.int64)
+
+    widest_row = None
+    widest_width = -1.0
+
+    for row in np.unique(rows):
+        selected = rows == row
+        width = float(np.ptp(x[selected]))
+        if width > widest_width:
+            widest_width = width
+            widest_row = row
+
+    if widest_row is None or widest_width <= 0:
+        return points
+
+    span = float(y.max() - widest_row)
+    cutoff = widest_row - 0.10 * span
+
+    keep = y >= cutoff
+
+    if keep.sum() < 20:
+        return points
+
+    return np.array([x[keep], y[keep]])
