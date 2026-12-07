@@ -97,6 +97,14 @@ class IFTReportOverviewImagePresenter(Presenter[Gtk.Bin]):
             self.image_artist.clear_data()
         else:
             image = self._analysis.bn_image.get()
+
+            # The job can be cancelled while this row is being updated; there is
+            # no image then, and slicing None raised inside the event handler and
+            # took the whole analysis page down.
+            if image is None:
+                self.image_artist.clear_data()
+                return
+
             if drop_region is not None:
                 image = image[drop_region.y0:drop_region.y1+1, drop_region.x0:drop_region.x1+1]
             self.image_artist.props.extents = Rect2(0, 0, image.shape[1], image.shape[0])
@@ -109,7 +117,16 @@ class IFTReportOverviewImagePresenter(Presenter[Gtk.Bin]):
                 or status is PendantAnalysisJob.Status.EXTRACTING_FEATURES:
             self.drop_points_artist.clear_data()
         else:
-            drop_points = self._analysis.bn_drop_profile_extract.get().copy()
+            drop_points = self._analysis.bn_drop_profile_extract.get()
+
+            # Same for the contour: it only exists once the features came back,
+            # and this handler also fires while the job is still starting.
+            if drop_points is None:
+                self.drop_points_artist.clear_data()
+                return
+
+            drop_points = drop_points.copy()
+
             if drop_region is not None:
                 drop_points -= drop_region.position
             data = np.zeros(image.shape[:2], np.uint32)
