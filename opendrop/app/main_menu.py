@@ -8,7 +8,7 @@ from opendrop.appfw import Presenter, component, install
 )
 class MainMenuPresenter(Presenter):
     FORK_NAME = 'OpenDrop InkBoat'
-    FORK_VERSION = '3.5.0-inkboat'
+    FORK_VERSION = '3.6.0-inkboat (07-12)'
     FORK_URL = 'https://github.com/importZeu/opendrop'
 
     @GObject.Property(type=str)
@@ -77,7 +77,7 @@ class MainMenuPresenter(Presenter):
         from opendrop.utility.diagnostics import log_exception
 
         try:
-            self.host.set_title(self.FORK_NAME)
+            self.host.set_title('{}  —  {}'.format(self.FORK_NAME, self.FORK_VERSION))
 
             banner = self._banner_path()
             if banner:
