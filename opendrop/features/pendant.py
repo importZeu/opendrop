@@ -81,6 +81,48 @@ def _expand_needle_region(region: Rect2[int], image_shape) -> Rect2[int]:
     return Rect2(x0=x0, y0=y0, x1=x1, y1=y1)
 
 
+
+def _measure_shaft_width(crop) -> 'Optional[float]':
+    """Width of the dark run that crosses the centre of the needle crop."""
+    try:
+        blurred = cv2.GaussianBlur(crop, (5, 5), 0)
+        threshold = np.median(blurred) * 0.75
+        dark = blurred < threshold
+
+        centre = dark.shape[1] // 2
+        widths = []
+
+        for row in dark:
+            columns = np.nonzero(row)[0]
+            if columns.size < 3:
+                continue
+
+            runs = np.split(columns, np.where(np.diff(columns) != 1)[0] + 1)
+
+            if row[centre]:
+                hits = [run for run in runs if run[0] <= centre <= run[-1]]
+                if not hits:
+                    continue
+                run = hits[0]
+            else:
+                run = max(runs, key=len)
+
+            widths.append(int(run[-1] - run[0] + 1))
+
+        if len(widths) < 5:
+            return None
+
+        width = float(np.median(widths))
+
+        # A "shaft" wider than most of the crop is the background, not the needle.
+        if not (2.0 <= width <= 0.9 * crop.shape[1]):
+            return None
+
+        return width
+    except Exception:
+        return None
+
+
 def extract_pendant_features(
         image,
         drop_region: Optional[Rect2[int]] = None,
@@ -197,6 +239,14 @@ def extract_pendant_features(
                     Vector2(needle_tip2 + needle_perp*needle_radius),
                 )
                 needle_diameter = 2 * needle_radius
+
+        # Fallback: the model fit above demands symmetric edges and rejects thin
+        # needles outright (58 px in one of these photographs, against 175 px in
+        # another), leaving the pixel scale empty. Measuring the dark run that
+        # crosses the middle of the crop is far less demanding and is exact for a
+        # straight shaft.
+        if needle_diameter is None:
+            needle_diameter = _measure_shaft_width(needle_image)
 
 
     if drop_region is not None:
