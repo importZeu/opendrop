@@ -58,9 +58,9 @@ class MainMenuPresenter(Presenter):
 
             cv2.putText(image, 'OpenDrop InkBoat', (222, 105),
                         cv2.FONT_HERSHEY_DUPLEX, 1.45, (255, 255, 255), 2, cv2.LINE_AA)
-            cv2.putText(image, 'fork of OpenDrop  ·  tensiometria de gota pendente',
+            cv2.putText(image, 'fork of OpenDrop  -  tensiometria de gota pendente',
                         (224, 148), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (200, 200, 205), 1, cv2.LINE_AA)
-            cv2.putText(image, 'github.com/importZeu/opendrop  ·  ' + self.FORK_VERSION,
+            cv2.putText(image, 'github.com/importZeu/opendrop  -  ' + self.FORK_VERSION,
                         (224, 182), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (150, 200, 255), 1, cv2.LINE_AA)
 
             cv2.imwrite(path, image)
