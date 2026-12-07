@@ -182,6 +182,7 @@ class PendantAnalysisJob:
         self._image.flags.writeable = False
 
         features_params = self._features_params or self._features_params_factory.create()
+        self._used_features_params = features_params
         self.bn_drop_region.set(features_params.drop_region)
         self.bn_needle_region.set(features_params.needle_region)
         self.bn_canny_max.set(features_params.thresh2)
@@ -218,9 +219,23 @@ class PendantAnalysisJob:
         from opendrop.utility.diagnostics import log
         try:
             pts = features.drop_points
-            log('job: {} pontos de contorno, x=[{:.1f},{:.1f}] y=[{:.1f},{:.1f}]'.format(
-                len(pts), pts[:, 0].min(), pts[:, 0].max(), pts[:, 1].min(), pts[:, 1].max(),
+            log('job: {} pontos de contorno, x=[{:.0f},{:.0f}] y=[{:.0f},{:.0f}] apex={} raio={}'.format(
+                pts.shape[1],
+                pts[0].min(), pts[0].max(), pts[1].min(), pts[1].max(),
+                features.drop_apex, features.drop_radius,
             ))
+
+            # A contour that runs into the edge of the box means the box is
+            # cutting the drop, which is the classic cause of a nonsense fit.
+            region = getattr(self, '_used_features_params', None)
+            region = getattr(region, 'drop_region', None)
+            if region is not None and pts.shape[1] > 0:
+                hits = (
+                    (pts[0] <= region.x0 + 1) | (pts[0] >= region.x1 - 1) |
+                    (pts[1] <= region.y0 + 1) | (pts[1] >= region.y1 - 1)
+                )
+                if hits.any():
+                    log('aviso: contorno encostando na borda da caixa -> caixa cortando a gota')
         except Exception:
             log('job: não consegui resumir o contorno')
 

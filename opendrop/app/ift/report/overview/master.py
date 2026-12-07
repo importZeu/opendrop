@@ -28,6 +28,8 @@
 
 from enum import IntEnum
 from typing import Any, Optional, Sequence, cast
+import math
+import os
 
 from gi.repository import Gtk, GObject
 from gi.repository import GLib
@@ -71,7 +73,9 @@ class IFTReportOverviewMasterPresenter(Presenter[Gtk.ScrolledWindow]):
     def after_view_init(self) -> None:
         self.tree_view.set_model(self.model)
 
-        time_column = Gtk.TreeViewColumn(title='Time [s]')
+        # Every image is an independent measurement: no invented 1 s spacing
+        # between frames (these photos are not a time series).
+        time_column = Gtk.TreeViewColumn(title='Image')
         time_column.set_spacing(5)
         self.tree_view.append_column(time_column)
 
@@ -301,6 +305,18 @@ class RowBinding:
 
         self._update_row()
 
+    def _image_label(self) -> str:
+        """Name of the image this row belongs to (images are independent)."""
+        source_path = getattr(self.analysis, 'source_path', None)
+        if source_path:
+            return os.path.basename(source_path)
+
+        timestamp = self.analysis.bn_image_timestamp.get()
+        if not math.isfinite(timestamp):
+            return ''
+
+        return '{:.1f} s'.format(timestamp)
+
     def _update_row(self) -> None:
         status = self.analysis.bn_status.get()
         timestamp = self.analysis.bn_image_timestamp.get()
@@ -312,7 +328,7 @@ class RowBinding:
         
         data = {
             Column.STATUS: status,
-            Column.TIMESTAMP: f'{timestamp:.1f}',
+            Column.TIMESTAMP: self._image_label(),
             Column.IFT: f'{ift:.4g}',
             Column.VOLUME: f'{volume:.4g}',
             Column.SURFACE_AREA: f'{surface_area:.4g}',

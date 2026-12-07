@@ -99,38 +99,31 @@ class IFTReportOverviewPresenter(Presenter[Gtk.Paned]):
         """Return the results as tab-separated values, one row per image."""
         analyses = list(self._analyses)
 
-        has_source_paths = any(getattr(a, 'source_path', None) for a in analyses)
-
-        header = []
-        if has_source_paths:
-            header.append('Image')
-
-        header.extend((
-            'Time [s]',
+        # Each image is an independent measurement, not a time series, so the
+        # first column identifies the image instead of a made-up timestamp.
+        header = [
+            'Image',
             'IFT [mN/m]',
             'Volume [mm^3]',
             'Surface area [mm^2]',
             'Bond number',
             'Worthington number',
-        ))
+        ]
 
         lines = ['\t'.join(header)]
 
-        for analysis in analyses:
-            row = []
+        for index, analysis in enumerate(analyses):
+            source_path = getattr(analysis, 'source_path', None)
+            label = os.path.basename(source_path) if source_path else '#{}'.format(index + 1)
 
-            if has_source_paths:
-                source_path = getattr(analysis, 'source_path', None)
-                row.append('' if source_path is None else os.path.basename(source_path))
-
-            row.extend((
-                self._format(analysis.bn_image_timestamp.get(), '.1f'),
+            row = [
+                label,
                 self._format(1e3 * analysis.bn_interfacial_tension.get(), '.4g'),
                 self._format(1e9 * analysis.bn_volume.get(), '.4g'),
                 self._format(1e6 * analysis.bn_surface_area.get(), '.4g'),
                 self._format(analysis.bn_bond_number.get(), '.4g'),
                 self._format(analysis.bn_worthington.get(), '.4g'),
-            ))
+            ]
 
             lines.append('\t'.join(row))
 

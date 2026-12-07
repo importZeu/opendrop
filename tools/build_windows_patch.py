@@ -36,6 +36,7 @@ MODULES = [
     'opendrop/app/ift/report/report.py',
     'opendrop/app/ift/physical_parameters/physical_parameters.py',
     'opendrop/app/ift/report/overview/overview.py',
+    'opendrop/app/ift/report/overview/master.py',
 ]
 
 
