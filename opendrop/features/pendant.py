@@ -44,6 +44,34 @@ class PendantFeatures(NamedTuple):
             return True
 
 
+
+def _expand_needle_region(region: Rect2[int], image_shape) -> Rect2[int]:
+    """Grow the needle box so there are enough rows and room for both edges."""
+    height, width = image_shape[:2]
+
+    y0, y1 = int(region.y0), int(region.y1)
+    x0, x1 = int(region.x0), int(region.x1)
+
+    rows = y1 - y0 + 1
+    target_rows = max(60, int(1.5 * rows))
+
+    extra = target_rows - rows
+    if extra > 0:
+        y0 -= extra // 2
+        y1 += extra - extra // 2
+
+    pad_x = max(10, int(0.75 * (x1 - x0)))
+    x0 -= pad_x
+    x1 += pad_x
+
+    x0 = max(0, min(x0, width - 3))
+    x1 = max(x0 + 2, min(x1, width - 1))
+    y0 = max(0, min(y0, height - 3))
+    y1 = max(y0 + 2, min(y1, height - 1))
+
+    return Rect2(x0=x0, y0=y0, x1=x1, y1=y1)
+
+
 def extract_pendant_features(
         image,
         drop_region: Optional[Rect2[int]] = None,
@@ -61,6 +89,13 @@ def extract_pendant_features(
         drop_image = None
 
     if needle_region is not None:
+        # A small box is not enough for the needle fit: it needs a run of rows to
+        # fit both edges, plus room on each side for those edges to be inside the
+        # crop. Rather than asking the user to draw it bigger (a box 30 px tall
+        # was failing and the pixel scale stayed empty), the box is expanded here
+        # and clamped to the picture.
+        needle_region = _expand_needle_region(needle_region, image.shape)
+
         needle_image = image[needle_region.y0:needle_region.y1+1, needle_region.x0:needle_region.x1+1]
     else:
         needle_image = None
