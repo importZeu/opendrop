@@ -126,8 +126,7 @@ class IFTSession(GObject.Object):
         acquirer = self._image_acquisition.bn_acquirer.get()
 
         state = {
-            'name': getattr(self, 'session_name', None) or 'ift',
-            'description': getattr(self, 'session_description', '') or '',
+            'name': 'ift',
             'images': [],
             'features': self._features_params_factory.export_state(),
             'physical': {},
@@ -140,20 +139,6 @@ class IFTSession(GObject.Object):
             paths = getattr(acquirer, 'bn_last_loaded_paths', None)
             if paths is not None:
                 state['images'] = [str(path) for path in paths.get()]
-
-            # Store the folder the images live in plus their paths relative to it,
-            # so the session still opens when it travels to another computer with
-            # the same folder name.
-            if state['images']:
-                try:
-                    root = os.path.commonpath([os.path.dirname(p) for p in state['images']])
-                except Exception:
-                    root = os.path.dirname(state['images'][0])
-
-                state['root'] = root
-                state['images_relative'] = [
-                    os.path.relpath(p, root) for p in state['images']
-                ]
 
             try:
                 state['adjustments'] = {
@@ -186,15 +171,7 @@ class IFTSession(GObject.Object):
         from opendrop.utility.diagnostics import log, log_exception
 
         acquirer = self._image_acquisition.bn_acquirer.get()
-        from opendrop.app.ift.services import persistence
-
-        if not getattr(self, 'session_path', None):
-            self.session_path = None
-
-        images = [
-            path for path in persistence.resolve_images(state, getattr(self, 'session_path', None))
-            if path and os.path.isfile(path)
-        ]
+        images = [path for path in (state.get('images') or []) if os.path.isfile(path)]
 
         log('sessão: reabrindo {} imagem(ns)'.format(len(images)))
 
