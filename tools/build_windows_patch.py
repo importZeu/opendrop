@@ -37,6 +37,7 @@ MODULES = [
     'opendrop/app/ift/services/session.py',
     'opendrop/app/ift/services/persistence.py',
     'opendrop/app/ift/services/auto_calibration.py',
+    'opendrop/app/ift/services/selected_plane.py',
     'opendrop/app/ift/image_processing/services/plugins/tool_id.py',
     'opendrop/app/ift/image_processing/services/plugins/exclude_region/__init__.py',
     'opendrop/app/ift/image_processing/services/plugins/exclude_region/component.py',

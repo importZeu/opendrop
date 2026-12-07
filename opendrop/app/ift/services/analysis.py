@@ -242,6 +242,8 @@ class PendantAnalysisJob:
         except Exception:
             log('job: não consegui resumir o contorno')
 
+        self._used_drop_points = features.drop_points
+
         fit_points = _trim_to_shoulder(features.drop_points)
         log('job: ajuste usando {} de {} pontos (ápice até o ombro)'.format(
             fit_points.shape[1], features.drop_points.shape[1]))
@@ -272,16 +274,51 @@ class PendantAnalysisJob:
         radius_px = result.radius
         bond = float(result.bond)
 
+        # Tension from the geometry of the outline (selected plane). It does not
+        # depend on the nonlinear fit converging, which on these frames it did
+        # not: bond came out at 0.002 (a sphere) or 20 (a straight line).
+        if np.isfinite(pixel_scale) and pixel_scale > 0:
+            px_size_for_plane = 1.0 / float(pixel_scale)
+        else:
+            needle_px_for_plane = self.bn_needle_width_px.get()
+            px_size_for_plane = (
+                float(needle_diameter) / float(needle_px_for_plane)
+                if needle_px_for_plane else float('nan')
+            )
+
+        delta_density = abs(float(drop_density) - float(continuous_density))
+
+        from opendrop.app.ift.services.selected_plane import interfacial_tension as plane_tension
+        plane = plane_tension(
+            self._used_drop_points,
+            px_size_for_plane,
+            delta_density,
+            float(gravity),
+        )
+
+        if plane is not None:
+            plane_ift, plane_geometry = plane
+            from opendrop.app.ift.services.selected_plane import one_over_h
+            log('selected plane: De={:.1f}px Ds={:.1f}px S={:.3f} 1/H={} -> IFT={:.2f} mN/m'.format(
+                plane_geometry['de_px'], plane_geometry['ds_px'], plane_geometry['s'],
+                '{:.4f}'.format(one_over_h(plane_geometry['s']) or 0.0), 1e3 * plane_ift,
+            ))
+        else:
+            plane_ift = None
+
         # A pendant drop of this size sits around bond 0.05-1; outside that the
         # optimiser has collapsed to "no gravity" (a sphere) or run off to a
         # straight line, and every number derived from it would be garbage.
-        # Better to show nothing than a tension of 6000 mN/m.
         if not np.isfinite(bond) or bond < 0.02 or bond > 2.0 or radius_px <= 0:
             log('job: ajuste rejeitado (bond={}, raio_px={})'.format(bond, radius_px))
             for bindable in (self.bn_bond_number, self.bn_apex_radius,
-                             self.bn_surface_area, self.bn_volume,
-                             self.bn_interfacial_tension, self.bn_worthington):
+                             self.bn_surface_area, self.bn_volume, self.bn_worthington):
                 bindable.set(np.nan)
+
+            # The tension from the selected plane is still meaningful.
+            self.bn_interfacial_tension.set(
+                float('nan') if plane_ift is None else float(plane_ift))
+
             self.bn_status.set(self.Status.FINISHED)
             return
 
@@ -346,6 +383,13 @@ class PendantAnalysisJob:
         self.bn_apex_radius.set(radius)
         self.bn_surface_area.set(surface_area)
         self.bn_volume.set(volume)
+        # The selected plane is the number to trust; the fit's own tension is
+        # only a cross-check, so it goes to the log.
+        if plane_ift is not None:
+            log('job: IFT do ajuste={:.2f} mN/m, do plano selecionado={:.2f} mN/m'.format(
+                1e3 * ift, 1e3 * plane_ift))
+            ift = float(plane_ift)
+
         self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
 
