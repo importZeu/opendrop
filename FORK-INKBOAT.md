@@ -3,6 +3,9 @@
 Diário de bordo do trabalho (sintomas, causas, o que foi revertido e os números):
 [`DIARIO-DE-BORDO.md`](DIARIO-DE-BORDO.md).
 
+Documentação do experimento — montagem, cada item do aparato, tintas, fotos e as duas medidas
+(tensão por gota pendente e densidade de área da mancha): <https://github.com/importZeu/ink-boat>.
+
 Fork de [jdber1/opendrop](https://github.com/jdber1/opendrop) (GPLv3) com três mudanças de
 fluxo de trabalho pedidas pelo grupo, pensadas para quem usa o `.exe` do Windows e planilhas:
 
