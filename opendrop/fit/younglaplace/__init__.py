@@ -50,23 +50,13 @@ def young_laplace_fit(data: Tuple[np.ndarray, np.ndarray], verbose: bool = False
     
     model.set_params(initial_params)
 
-    # Free bond and a positive radius are physical; without bounds the
-    # optimiser happily returns bond=0.002 (a sphere) or bond=20 (a straight
-    # line), and both give a nonsense tension.
-    lower = np.full(len(YoungLaplaceParam), -np.inf)
-    upper = np.full(len(YoungLaplaceParam), np.inf)
-    lower[YoungLaplaceParam.BOND] = 1e-3
-    upper[YoungLaplaceParam.BOND] = 5.0
-    lower[YoungLaplaceParam.RADIUS] = 1e-6
-
     optimize_result = scipy.optimize.least_squares(
         fun,
         model.params,
         jac,
         args=(model,),
         x_scale='jac',
-        method='trf',
-        bounds=(lower, upper),
+        method='lm',
         ftol=OBJECTIVE_TOL,
         xtol=DELTA_TOL,
         gtol=GRADIENT_TOL,

@@ -244,11 +244,7 @@ class PendantAnalysisJob:
 
         self._used_drop_points = features.drop_points
 
-        fit_points = _trim_to_shoulder(features.drop_points)
-        log('job: ajuste usando {} de {} pontos (ápice até o ombro)'.format(
-            fit_points.shape[1], features.drop_points.shape[1]))
-
-        self._ylfit = self._ylfit_service.fit(fit_points)
+        self._ylfit = self._ylfit_service.fit(features.drop_points)
         self._ylfit.add_done_callback(self._ylfit_done)
 
         self.bn_status.set(self.Status.FITTING)
@@ -274,53 +270,6 @@ class PendantAnalysisJob:
         radius_px = result.radius
         bond = float(result.bond)
 
-        # Tension from the geometry of the outline (selected plane). It does not
-        # depend on the nonlinear fit converging, which on these frames it did
-        # not: bond came out at 0.002 (a sphere) or 20 (a straight line).
-        if np.isfinite(pixel_scale) and pixel_scale > 0:
-            px_size_for_plane = 1.0 / float(pixel_scale)
-        else:
-            needle_px_for_plane = self.bn_needle_width_px.get()
-            px_size_for_plane = (
-                float(needle_diameter) / float(needle_px_for_plane)
-                if needle_px_for_plane else float('nan')
-            )
-
-        delta_density = abs(float(drop_density) - float(continuous_density))
-
-        from opendrop.app.ift.services.selected_plane import interfacial_tension as plane_tension
-        plane = plane_tension(
-            self._used_drop_points,
-            px_size_for_plane,
-            delta_density,
-            float(gravity),
-        )
-
-        if plane is not None:
-            plane_ift, plane_geometry = plane
-            from opendrop.app.ift.services.selected_plane import one_over_h
-            log('selected plane: De={:.1f}px Ds={:.1f}px S={:.3f} 1/H={} -> IFT={:.2f} mN/m'.format(
-                plane_geometry['de_px'], plane_geometry['ds_px'], plane_geometry['s'],
-                '{:.4f}'.format(one_over_h(plane_geometry['s']) or 0.0), 1e3 * plane_ift,
-            ))
-        else:
-            plane_ift = None
-
-        # A pendant drop of this size sits around bond 0.05-1; outside that the
-        # optimiser has collapsed to "no gravity" (a sphere) or run off to a
-        # straight line, and every number derived from it would be garbage.
-        if not np.isfinite(bond) or bond < 0.01 or bond > 2.0 or radius_px <= 0:
-            log('job: ajuste rejeitado (bond={}, raio_px={})'.format(bond, radius_px))
-            for bindable in (self.bn_bond_number, self.bn_apex_radius,
-                             self.bn_surface_area, self.bn_volume, self.bn_worthington):
-                bindable.set(np.nan)
-
-            # The tension from the selected plane is still meaningful.
-            self.bn_interfacial_tension.set(
-                float('nan') if plane_ift is None else float(plane_ift))
-
-            self.bn_status.set(self.Status.FINISHED)
-            return
 
         apex_x = result.apex_x
         apex_y = result.apex_y
@@ -378,33 +327,11 @@ class PendantAnalysisJob:
         self.bn_rotation.set(rotation)
         self.bn_residuals.set(residuals)
         self.bn_arclengths.set(arclengths)
-        # Draw the fitted profile as one open path: down one flank, around the
-        # apex, back up the other. Leaving it in arclength order made the
-        # polyline jump from the end of one flank to the start of the other, and
-        # that chord across the top was the ugly straight line on screen.
-        profile = closest.T
-        axis_x = float(np.median(profile[:, 0]))
-        left = profile[profile[:, 0] <= axis_x]
-        right = profile[profile[:, 0] > axis_x]
-
-        ordered = np.vstack([
-            left[np.argsort(left[:, 1])],
-            right[np.argsort(right[:, 1])][::-1],
-        ]) if left.size and right.size else profile[np.argsort(arclengths)]
-
-        self.bn_drop_profile_fit.set(ordered)
+        self.bn_drop_profile_fit.set(closest.T[np.argsort(arclengths)])
 
         self.bn_apex_radius.set(radius)
         self.bn_surface_area.set(surface_area)
         self.bn_volume.set(volume)
-        # The selected plane is the number to trust; the fit's own tension is
-        # only a cross-check, so it goes to the log.
-        if plane_ift is not None:
-            log('job: conferência — ajuste={:.2f} mN/m, plano selecionado={:.2f} mN/m'.format(
-                1e3 * ift, 1e3 * plane_ift))
-        else:
-            log('job: plano selecionado não se aplica (S fora de 0,401-1)')
-
         self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
 

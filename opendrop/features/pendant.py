@@ -48,7 +48,6 @@ def extract_pendant_features(
         image,
         drop_region: Optional[Rect2[int]] = None,
         needle_region: Optional[Rect2[int]] = None,
-        exclude_region: Optional[Rect2[int]] = None,
         *,
         thresh1: float = 80.0,
         thresh2: float = 160.0,
@@ -70,9 +69,6 @@ def extract_pendant_features(
     drop_apex = None
     drop_radius = None
     drop_rotation = None
-
-    if drop_image is not None and exclude_region is not None:
-        drop_image = _flatten_excluded(drop_image, drop_region, exclude_region)
 
     if drop_image is not None:
         if len(drop_image.shape) > 2:
@@ -194,42 +190,6 @@ def extract_pendant_features(
     )
 
 
-
-def _flatten_excluded(drop_image: np.ndarray, drop_region, exclude_region) -> np.ndarray:
-    """Replace the excluded area with the intensity around it.
-
-    Whatever sits inside the excluded box — a specular reflection in the drop, a
-    bubble, a shadow — must not leave an edge for the contour to follow. The fill
-    value is the median of a ring just outside the box, so the patch blends with
-    its own surroundings instead of with the whole image.
-    """
-    out = np.array(drop_image, copy=True)
-
-    x0 = max(int(exclude_region.x0) - int(drop_region.x0), 0)
-    y0 = max(int(exclude_region.y0) - int(drop_region.y0), 0)
-    x1 = min(int(exclude_region.x1) - int(drop_region.x0), out.shape[1] - 1)
-    y1 = min(int(exclude_region.y1) - int(drop_region.y0), out.shape[0] - 1)
-
-    if x1 <= x0 or y1 <= y0:
-        return out
-
-    mask = np.zeros(out.shape[:2], np.uint8)
-    mask[y0:y1 + 1, x0:x1 + 1] = 255
-
-    ring = cv2.dilate(mask, np.ones((31, 31), np.uint8)) & cv2.bitwise_not(mask)
-    neighbours = out[ring > 0]
-
-    if neighbours.size == 0:
-        neighbours = out[mask == 0]
-
-    if neighbours.size == 0:
-        return out
-
-    out[mask > 0] = float(np.median(neighbours))
-
-    return out
-
-
 def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.ndarray:
     blur = cv2.GaussianBlur(gray, ksize=(5, 5), sigmaX=0)
     dx = cv2.Scharr(blur, cv2.CV_16S, dx=1, dy=0)
@@ -258,70 +218,6 @@ def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.n
     return points
 
 
-def _segment_drop_contour(gray: np.ndarray) -> Optional[np.ndarray]:
-    """Outline of the drop, taken as the region that differs from the background.
-
-    The background level comes from a ring around the box; Otsu then separates
-    "differs from the background" from "is the background". A bright specular
-    highlight inside the drop differs from the background as well, so it lands in
-    the same blob as the drop instead of being mistaken for it — the failure mode
-    of splitting the image into "dark" and "bright", where a three-level image
-    (background, drop, highlight) gets grouped wrong.
-    """
-    if gray.size == 0:
-        return None
-
-    height, width = gray.shape[:2]
-
-    border_pixels = np.concatenate((
-        gray[:3].ravel(), gray[-3:].ravel(),
-        gray[:, :3].ravel(), gray[:, -3:].ravel(),
-    ))
-    if border_pixels.size == 0:
-        return None
-
-    border_level = float(np.median(border_pixels))
-
-    difference = np.abs(gray.astype(np.float32) - border_level)
-    if difference.max() <= 4:
-        return None
-
-    scaled = np.clip(difference / difference.max() * 255.0, 0, 255).astype(np.uint8)
-    scaled = cv2.GaussianBlur(scaled, ksize=(9, 9), sigmaX=0)
-
-    _, mask = cv2.threshold(scaled, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-
-    kernel = np.ones((5, 5), np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-
-    # Anything the background can reach is still background (a gradient or
-    # vignetting inside the box would otherwise come along); the rest is the drop.
-    flood_mask = np.zeros((height + 2, width + 2), np.uint8)
-    for seed in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
-        if mask[seed[1], seed[0]] == 255:
-            cv2.floodFill(mask, flood_mask, seed, 0)
-
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    if not contours:
-        return None
-
-    contour = max(contours, key=cv2.contourArea)
-    area = cv2.contourArea(contour)
-    if area < 0.03 * gray.size or area > 0.9 * gray.size:
-        return None
-
-    points = contour[:, 0, :].T
-
-    # Running into the sides or the bottom means the box is cutting the drop;
-    # leave that to the gradient detector and its warning.
-    if (points[0].min() <= 2 or points[0].max() >= width - 3
-            or points[1].max() >= height - 3):
-        return None
-
-    return points.astype(int)
-
-
 def _largest_connected_component(gray: np.ndarray) -> np.ndarray:
     mask: np.ndarray
 
@@ -344,134 +240,106 @@ def _largest_connected_component(gray: np.ndarray) -> np.ndarray:
 
 
 def find_pendant_apex(data: Tuple[np.ndarray, np.ndarray]) -> Optional[tuple]:
-    """Locate the drop apex and the radius of curvature there.
+    from opendrop.fit import circle_fit
 
-    The apex is found from the geometry of the outline itself: the silhouette is
-    symmetric about a nearly straight axis, so the axis is fitted through the
-    midpoint of each row, and the apex is the end of that axis where the drop is
-    widest (a pendant drop is narrow at the neck and round at the apex). The
-    radius comes from a trimmed circle fit around that end only.
+    x, y = data
 
-    The previous implementation fitted a circle to the whole outline and then
-    guessed which part of it was the "bowl"; with a closed or lopsided contour
-    that guess landed on the wrong place, which seeded the Young-Laplace fit with
-    a bad apex and radius — the fit then converged somewhere else entirely.
-    """
-    x = np.asarray(data[0], dtype=float)
-    y = np.asarray(data[1], dtype=float)
-
-    if x.size < 20 or y.size < 20:
+    if len(x) == 0 or len(y) == 0:
         return None
 
-    # Symmetry axis: midpoint between the leftmost and rightmost outline point of
-    # each row, fitted with a straight line (trimmed, so stray points do not pull
-    # the axis away).
-    row = np.round(y).astype(np.int64)
-    midpoints = []
-    levels = []
+    xc = x.mean()
+    yc = y.mean()
+    radius = np.hypot(x - xc, y - yc).mean()
 
-    for level in np.unique(row):
-        sel = row == level
-        if sel.sum() >= 2:
-            midpoints.append(0.5 * (x[sel].min() + x[sel].max()))
-            levels.append(float(level))
-
-    if len(midpoints) < 8:
+    # Fit a circle to the most circular part of the data.
+    circle_fit_result = circle_fit(
+        data,
+        loss='arctan',
+        f_scale=radius/100,
+    )
+    if circle_fit_result is None:
         return None
 
-    midpoints = np.asarray(midpoints)
-    levels = np.asarray(levels)
+    xc, yc = circle_fit_result.center
+    radius = circle_fit_result.radius
+    resids = np.abs(circle_fit_result.residuals)
+    resids_50ptile = np.quantile(resids, 0.5)
 
-    slope, intercept = np.polyfit(levels, midpoints, 1)
-    for _ in range(3):
-        residual = np.abs(midpoints - (slope * levels + intercept))
-        spread = np.median(residual)
-        keep = residual <= max(1.5, 2.5 * spread)
-        if keep.sum() < 8:
-            break
-        slope, intercept = np.polyfit(levels[keep], midpoints[keep], 1)
+    # The somewhat circular-ish part of the drop profile.
+    bowl_mask = resids < 10*resids_50ptile
+    bowl_x = x[bowl_mask]
+    bowl_y = y[bowl_mask]
 
-    origin_x, origin_y = intercept, 0.0
-    norm = math.hypot(slope, 1.0)
-    along = np.array([slope, 1.0]) / norm      # down the axis
-    across = np.array([1.0, -slope]) / norm    # perpendicular to it
-
-    s = (x - origin_x) * along[0] + (y - origin_y) * along[1]
-    r = (x - origin_x) * across[0] + (y - origin_y) * across[1]
-
-    span = s.max() - s.min()
-    if span <= 4:
+    if len(bowl_x) == 0:
         return None
 
-    # Which end is the apex: for a pendant drop the widest part of the silhouette
-    # sits nearer the apex than the neck, so take the end closer to it.
-    widest_index = int(np.argmax(np.abs(r)))
-    widest_s = s[widest_index]
+    # Don't need these variables anymore.
+    del resids, resids_50ptile
 
-    if abs(s.max() - widest_s) > abs(s.min() - widest_s):
-        along = -along
-        across = -across
-        s = -s
+    # Find the symmetry axis of bowl.
+    Ixx, Iyy, Ixy = _calculate_inertia(bowl_x, bowl_y)
 
-    # Only the rounded cap around the apex: taking a fraction of the drop's
-    # *height* instead would include the straight flanks, and a nearly straight
-    # arc fits a circle of enormous radius — which is exactly the seed that made
-    # the Young-Laplace fit diverge (bond numbers of 6, negative volumes).
-    half_width = float(np.abs(r).max())
-    if half_width <= 1:
-        return None
+    # Eigenvector calculation for a symmetric 2x2 matrix.
+    rotation = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
+    unit_r = np.array([ np.cos(rotation), np.sin(rotation)])
+    unit_z = np.array([-np.sin(rotation), np.cos(rotation)])
 
-    apex_band = (s >= s.max() - 1.2 * half_width) & (np.abs(r) <= 0.9 * half_width)
-    if apex_band.sum() < 10:
-        return None
+    bowl_r = unit_r @ [bowl_x - xc, bowl_y - yc]
+    bowl_z = unit_z @ [bowl_x - xc, bowl_y - yc]
+    bowl_r_ix = np.argsort(bowl_r)
+    bowl_z_ix = np.argsort(bowl_z)
 
-    arc_r = r[apex_band]
-    arc_s = s[apex_band]
+    # Calculate "asymmetry" along each axis. We define this to be the squared difference between the left and
+    # right points, integrated along the axis.
+    ma_kernel = np.ones(max(1, len(bowl_r)//10))
+    ma_kernel /= len(ma_kernel)
+    asymm_r = (np.convolve((bowl_z - bowl_z.mean())[bowl_r_ix], ma_kernel, mode='valid')**2).sum()
+    asymm_z = (np.convolve((bowl_r - bowl_r.mean())[bowl_z_ix], ma_kernel, mode='valid')**2).sum()
+    if asymm_z > asymm_r:
+        # Swap axes so z is the symmetry axis.
+        rotation -= PI/2
+        unit_r, unit_z = -unit_z, unit_r
+        bowl_r, bowl_z = -bowl_z, bowl_r
+        bowl_r_ix, bowl_z_ix = bowl_z_ix[::-1], bowl_r_ix
 
-    center_r, center_s, radius = _fit_circle_trimmed(arc_r, arc_s)
-    if radius is None or not np.isfinite(radius) or radius <= 1:
-        return None
+    # No longer useful variables (and potentially incorrect after axes swapping).
+    del asymm_r, asymm_z
 
-    # An apex radius larger than the drop itself is not a drop any more.
-    if radius > 3.0 * half_width:
-        radius = half_width
+    bowl_z_hist, _ = np.histogram(bowl_z, bins=2 + len(bowl_z)//10)
+    if bowl_z_hist.argmax() > len(bowl_z_hist)/2:
+        # Rotate by 180 degrees since points are accumulating (where dz/ds ~ 0) at high z, i.e. drop apex is
+        # not on the bottom.
+        rotation += PI
+        unit_r *= -1
+        unit_z *= -1
+        bowl_r *= -1
+        bowl_z *= -1
+        bowl_r_ix = bowl_r_ix[::-1]
+        bowl_z_ix = bowl_z_ix[::-1]
 
-    # 'along' points from the neck towards the apex, so the apex is the point of
-    # that circle furthest along the axis, not the nearest.
-    apex_x = origin_x + (center_s + radius) * along[0]
-    apex_y = origin_y + (center_s + radius) * along[1]
+    bowl_z_ix_apex_arc_stop = np.searchsorted(np.abs(bowl_r), 0.3*radius, side='right', sorter=bowl_z_ix)
+    apex_arc_ix = bowl_z_ix[:bowl_z_ix_apex_arc_stop]
+    apex_arc_x = bowl_x[apex_arc_ix]
+    apex_arc_y = bowl_y[apex_arc_ix]
 
-    rotation = math.atan2(slope, 1.0)
+    if len(apex_arc_ix) > 10:
+        # Fit another circle to a smaller arc around the apex. Points within 0.3 radians of the apex should
+        # have roughly constant curvature across typical Bond values.
+        circle_fit_result = circle_fit(
+            np.array([apex_arc_x, apex_arc_y]),
+            xc=xc,
+            yc=yc,
+        )
+        if circle_fit_result is not None:
+            xc, yc = circle_fit_result.center
+            radius = circle_fit_result.radius
 
-    return Vector2(apex_x, apex_y), float(radius), float(rotation)
+    apex_x, apex_y = [xc, yc] - radius * unit_z
 
+    # Restrict rotation to [-pi, pi].
+    rotation = (rotation + PI) % (2*PI) - PI
 
-def _fit_circle_trimmed(r: np.ndarray, s: np.ndarray):
-    """Algebraic circle fit, repeated on the closest 80% of the points."""
-    keep = np.ones(len(r), dtype=bool)
-
-    center_r = center_s = 0.0
-    radius = 0.0
-
-    for _ in range(3):
-        rr = r[keep]
-        ss = s[keep]
-        if len(rr) < 8:
-            return None, None, None
-
-        matrix = np.column_stack((rr, ss, np.ones_like(rr)))
-        solution, *_ = np.linalg.lstsq(matrix, rr ** 2 + ss ** 2, rcond=None)
-
-        center_r = solution[0] / 2.0
-        center_s = solution[1] / 2.0
-        radius = math.sqrt(max(solution[2] + center_r ** 2 + center_s ** 2, 1e-12))
-
-        deviation = np.abs(np.hypot(r - center_r, s - center_s) - radius)
-        limit = np.quantile(deviation, 0.8)
-        keep = deviation <= max(limit, 1e-6)
-
-    return center_r, center_s, radius
-
+    return Vector2(apex_x, apex_y), radius, rotation
 
 
 def _calculate_inertia(x: np.ndarray, y: np.ndarray) -> Tuple[float, float, float]:
