@@ -57,13 +57,12 @@ class PendantAnalysisService:
     def __init__(self, *, injector: Injector) -> None:
         self._injector = injector
 
-    def analyse(self, image: InputImage, features_params=None, physical_params=None) -> 'PendantAnalysisJob':
+    def analyse(self, image: InputImage, features_params=None) -> 'PendantAnalysisJob':
         return self._injector.create_object(
             PendantAnalysisJob,
             {
                 'input_image': image,
                 'features_params': features_params,
-                'physical_params': physical_params,
             },
         )
 
@@ -88,7 +87,6 @@ class PendantAnalysisJob:
             self,
             input_image: InputImage,
             features_params=None,
-            physical_params=None,
             *,
             physical_params_factory: PendantPhysicalParamsFactory,
             features_params_factory: PendantFeaturesParamsFactory,
@@ -98,7 +96,6 @@ class PendantAnalysisJob:
         self._loop = asyncio.get_event_loop()
 
         self._features_params = features_params
-        self._physical_params = physical_params
         self._features_params_factory = features_params_factory
         self._physical_params_factory = physical_params_factory
 
@@ -228,7 +225,7 @@ class PendantAnalysisJob:
         except Exception as e:
             raise e
 
-        physical_params = self._physical_params or self._physical_params_factory.create()
+        physical_params = self._physical_params_factory.create()
         drop_density = physical_params.drop_density
         continuous_density = physical_params.continuous_density
         needle_diameter = physical_params.needle_diameter
