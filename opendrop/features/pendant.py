@@ -191,6 +191,26 @@ def extract_pendant_features(
 
 
 def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.ndarray:
+    # Direct segmentation first. The drop is a large, fairly uniform blob, and
+    # looking for gradient maxima struggles with a bright, speckled background:
+    # the sensor noise produces edges as strong as the drop's own silhouette, so
+    # the contour comes out broken. If segmentation finds nothing sensible, fall
+    # back to the gradient-based detection below.
+    segmented = _segment_drop_contour(gray)
+    if segmented is not None and segmented.shape[1] >= 20:
+        try:
+            from opendrop.utility.diagnostics import log
+            log('contorno: segmentação por intensidade ({} pontos)'.format(segmented.shape[1]))
+        except Exception:
+            pass
+        return segmented
+
+    try:
+        from opendrop.utility.diagnostics import log
+        log('contorno: segmentação falhou, usando detecção por gradiente')
+    except Exception:
+        pass
+
     blur = cv2.GaussianBlur(gray, ksize=(5, 5), sigmaX=0)
     dx = cv2.Scharr(blur, cv2.CV_16S, dx=1, dy=0)
     dy = cv2.Scharr(blur, cv2.CV_16S, dx=0, dy=1)
@@ -216,6 +236,64 @@ def _extract_drop_edge(gray: np.ndarray, thresh1: float, thresh2: float) -> np.n
     points = np.array(edges.nonzero()[::-1])
 
     return points
+
+
+def _segment_drop_contour(gray: np.ndarray) -> Optional[np.ndarray]:
+    """Outline of the drop found by segmenting the image into two intensities.
+
+    Otsu splits the region into "drop" and "everything else"; the largest blob
+    that does not run into the edge of the box is taken as the drop. This is
+    stable across illumination changes, unlike a fixed gradient threshold.
+    """
+    if gray.size == 0:
+        return None
+
+    blur = cv2.GaussianBlur(gray, ksize=(9, 9), sigmaX=0)
+
+    _, dark = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    bright = cv2.bitwise_not(dark)
+
+    kernel = np.ones((5, 5), np.uint8)
+
+    best_points = None
+    best_score = 0.0
+
+    height, width = gray.shape[:2]
+
+    # The drop may be the dark class (usual) or the bright one (inverted optics).
+    for mask in (dark, bright):
+        cleaned = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel)
+
+        contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        if not contours:
+            continue
+
+        contour = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(contour)
+        if area < 0.03 * gray.size:
+            continue
+
+        points = contour[:, 0, :].T
+
+        # The background is a blob too — and a big one. It runs along all four
+        # edges of the box, so a blob touching the sides or the bottom is not the
+        # drop. The top is allowed: that is where the drop hangs from the neck.
+        touches_sides_or_bottom = bool(
+            points[0].min() <= 2 or points[0].max() >= width - 3
+            or points[1].max() >= height - 3
+        )
+        if touches_sides_or_bottom:
+            continue
+
+        if area > 0.8 * gray.size:
+            continue
+
+        if area > best_score:
+            best_score = area
+            best_points = points.astype(int)
+
+    return best_points
 
 
 def _largest_connected_component(gray: np.ndarray) -> np.ndarray:

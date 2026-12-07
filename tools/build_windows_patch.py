@@ -18,6 +18,7 @@ MODULES = [
     'opendrop/widgets/file_chooser_button.py',
     'opendrop/__main__.py',
     'opendrop/utility/diagnostics.py',
+    'opendrop/features/pendant.py',
     'opendrop/app/ift/ift_experiment.py',
     'opendrop/app/ift/report/report.py',
     'opendrop/widgets/canvas/_canvas.py',
