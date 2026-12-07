@@ -295,6 +295,16 @@ class PendantFeaturesService:
         if params is None:
             params = self._default_params_factory.create()
 
+        from opendrop.utility.diagnostics import log
+
+        if params.needle_region is None:
+            log('agulha: sem caixa desenhada')
+        else:
+            region = params.needle_region
+            log('agulha: caixa x{}..{} y{}..{} (imagem {}x{})'.format(
+                int(region.x0), int(region.x1), int(region.y0), int(region.y1),
+                image.shape[1], image.shape[0]))
+
         cfut = self._executor.submit(
             extract_pendant_features,
             image,
