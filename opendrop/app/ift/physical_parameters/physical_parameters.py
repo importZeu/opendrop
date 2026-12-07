@@ -91,16 +91,20 @@ class IFTPhysicalParametersFormPresenter(Presenter):
             return
 
         needle_px = self._get_needle_diameter_px()
+
+        # Always clickable: a disabled button tells the user nothing, and this one
+        # is the natural place to explain what is missing.
+        self._needle_button.set_sensitive(True)
+
         if needle_px is None:
-            self._needle_button.set_sensitive(False)
             self._needle_button.set_tooltip_text(
-                'No needle detected yet — select the needle region in the Preparation page.'
+                'Agulha ainda não medida — desenhe a caixa "Needle region" sobre o filete '
+                '(no meio da agulha, sem encostar na borda da foto).'
             )
         else:
-            self._needle_button.set_sensitive(self.needle_diameter is not None)
             self._needle_button.set_tooltip_text(
-                'Detected needle diameter: {:.3g} px. Fill the pixel scale in using the needle '
-                'diameter entered above.'.format(needle_px)
+                'Diâmetro detectado: {:.3g} px. Preenche o pixel scale usando o diâmetro '
+                'informado acima.'.format(needle_px)
             )
 
     def _get_needle_diameter_px(self) -> Optional[float]:
@@ -115,13 +119,39 @@ class IFTPhysicalParametersFormPresenter(Presenter):
         needle_px = self._get_needle_diameter_px()
         needle_mm = self.needle_diameter
 
-        if not needle_px or not needle_mm:
+        if not needle_px:
+            self._show_needle_missing()
+            return False
+
+        if not needle_mm:
             return False
 
         # Stored in pixels per metre.
         self._form.pixel_scale = (needle_px / needle_mm) * 1000.0
 
         return True
+
+    def _show_needle_missing(self) -> None:
+        from gi.repository import Gtk
+
+        dialog = Gtk.MessageDialog(
+            parent=self.host.get_toplevel() if hasattr(self.host, 'get_toplevel') else None,
+            modal=True,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text='Agulha não medida',
+        )
+        dialog.format_secondary_text(
+            'O pixel scale vem da largura da agulha em pixels, e ela ainda não foi medida '
+            'nesta imagem.
+
+'
+            'Vá para a página Preparation, escolha "Needle region" e desenhe a caixa sobre '
+            'o filete — de preferência no meio da agulha, com uma folga nas laterais. '
+            'O programa amplia a caixa sozinho e mede a largura.'
+        )
+        dialog.run()
+        dialog.destroy()
 
     def destroy(self, *_) -> None:
         for callback_id in self._form_callback_ids:
