@@ -309,7 +309,7 @@ class PendantAnalysisJob:
         # A pendant drop of this size sits around bond 0.05-1; outside that the
         # optimiser has collapsed to "no gravity" (a sphere) or run off to a
         # straight line, and every number derived from it would be garbage.
-        if not np.isfinite(bond) or bond < 0.02 or bond > 2.0 or radius_px <= 0:
+        if not np.isfinite(bond) or bond < 0.01 or bond > 2.0 or radius_px <= 0:
             log('job: ajuste rejeitado (bond={}, raio_px={})'.format(bond, radius_px))
             for bindable in (self.bn_bond_number, self.bn_apex_radius,
                              self.bn_surface_area, self.bn_volume, self.bn_worthington):
@@ -386,9 +386,10 @@ class PendantAnalysisJob:
         # The selected plane is the number to trust; the fit's own tension is
         # only a cross-check, so it goes to the log.
         if plane_ift is not None:
-            log('job: IFT do ajuste={:.2f} mN/m, do plano selecionado={:.2f} mN/m'.format(
+            log('job: conferência — ajuste={:.2f} mN/m, plano selecionado={:.2f} mN/m'.format(
                 1e3 * ift, 1e3 * plane_ift))
-            ift = float(plane_ift)
+        else:
+            log('job: plano selecionado não se aplica (S fora de 0,401-1)')
 
         self.bn_interfacial_tension.set(ift)
         self.bn_worthington.set(worthington)
